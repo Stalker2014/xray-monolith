@@ -240,7 +240,7 @@ void CRenderDevice::PreCache(u32 amount, bool b_draw_loadscreen, bool b_wait_use
 		amount = 0;
 #endif
 
-	// mmo: headless workers never wait on the loading screen or precache frames
+	// mp: headless workers never wait on the loading screen or precache frames
 	if (strstr(Core.Params, "-headless"))
 	{
 		amount = 0;
@@ -399,28 +399,62 @@ void mt_FreezeThread(void *ptr) {
 	}
 }
 
+#include <algorithm>
+
 void CRenderDevice::on_idle()
 {
 	FreezeTimer.Start();
 
-	// mmo: keep the render window hidden in headless mode (the renderer may show it on mode changes)
+	// mp: keep the render window hidden in headless mode (the renderer may show it on mode changes)
 	static const bool s_headless = strstr(Core.Params, "-headless") != nullptr;
 	if (s_headless && IsWindowVisible(m_hWnd))
 		ShowWindow(m_hWnd, SW_HIDE);
 
-	// mmo: headless heartbeat so a worker's progress is visible in the (buffered) log
+	// mp: headless fixed-rate tick limiter (-tick <hz>, default 30) + work-time metrics + heartbeat.
+	// "work" = time spent in the frame excluding our own pacing sleep. ponytail: sleep-based pacing,
+	// no catch-up cap yet; add when game time must track wall time under load.
 	if (s_headless)
 	{
-		static u32 s_last_ms = 0, s_last_frame = 0;
-		const u32 now = timeGetTime();
-		if (now - s_last_ms >= 5000)
+		static const u32 s_hz = []() {
+			const char* t = strstr(Core.Params, "-tick ");
+			const int v = t ? atoi(t + 6) : 30;
+			return u32(v > 0 ? v : 30);
+		}();
+		static LARGE_INTEGER s_freq = []() { timeBeginPeriod(1); LARGE_INTEGER f; QueryPerformanceFrequency(&f); return f; }(); // 1 ms Sleep granularity
+		static LARGE_INTEGER s_frame_start = {}, s_hb = {};
+		static xr_vector<float> s_work_ms;
+
+		LARGE_INTEGER now;
+		QueryPerformanceCounter(&now);
+		if (s_frame_start.QuadPart)
+			s_work_ms.push_back(float(now.QuadPart - s_frame_start.QuadPart) * 1000.0f / s_freq.QuadPart);
+
+		// pace: sleep out the remainder of the tick period, spin the last ~1 ms
+		const double period_ms = 1000.0 / s_hz;
+		if (s_frame_start.QuadPart)
 		{
-			const u32 frames = dwFrame - s_last_frame;
-			Msg("[mmo] heartbeat level=%s frame=%u fps=%.1f", g_pGameLevel ? g_pGameLevel->name().c_str() : "<none>",
-			    dwFrame, s_last_ms ? frames * 1000.0f / (now - s_last_ms) : 0.0f);
+			for (;;)
+			{
+				QueryPerformanceCounter(&now);
+				const double elapsed = double(now.QuadPart - s_frame_start.QuadPart) * 1000.0 / s_freq.QuadPart;
+				if (elapsed >= period_ms) break;
+				if (period_ms - elapsed > 2.0) Sleep(1);
+			}
+		}
+		s_frame_start = now;
+
+		if (!s_hb.QuadPart) s_hb = now;
+		if (double(now.QuadPart - s_hb.QuadPart) / s_freq.QuadPart >= 5.0)
+		{
+			std::sort(s_work_ms.begin(), s_work_ms.end());
+			const size_t n = s_work_ms.size();
+			auto pct = [&](double p) { return n ? s_work_ms[std::min(n - 1, size_t(p * n))] : 0.0f; };
+			Msg("[mp] heartbeat level=%s frame=%u ticks=%zu hz=%u work_ms p50=%.2f p99=%.2f max=%.2f",
+			    g_pGameLevel ? g_pGameLevel->name().c_str() : "<none>", dwFrame, n, s_hz, pct(0.5), pct(0.99),
+			    n ? s_work_ms.back() : 0.0f);
 			FlushLog();
-			s_last_ms = now;
-			s_last_frame = dwFrame;
+			s_work_ms.clear();
+			s_hb = now;
 		}
 	}
 
@@ -738,7 +772,7 @@ void CRenderDevice::Run()
 	mt_bMustExit = FALSE;
 	thread_spawn(mt_FreezeThread, "Freeze detecting thread", 0, 0);
 	thread_spawn(mt_Thread, "X-RAY Secondary thread", 0, this);
-	if (!strstr(Core.Params, "-headless")) // mmo: no Discord presence on servers
+	if (!strstr(Core.Params, "-headless")) // mp: no Discord presence on servers
 		thread_spawn(mt_DiscordThread, "X-RAY Discord thread", 0, 0);
 	// Message cycle
 	seqAppStart.Process(rp_AppStart);

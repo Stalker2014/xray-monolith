@@ -799,8 +799,11 @@ void CHW::Reset(HWND hwnd)
 
     if (!bWindowed)
     {
-        ShowWindow(hwnd, SW_SHOWNORMAL);
-        SetForegroundWindow(hwnd);
+        if (!strstr(Core.Params, "-headless")) // mp
+        {
+            ShowWindow(hwnd, SW_SHOWNORMAL);
+            SetForegroundWindow(hwnd);
+        }
     }
 
     m_pSwapChain->SetFullscreenState(!bWindowed, bWindowed ? NULL : m_pOutput);
@@ -1090,7 +1093,8 @@ void CHW::OnAppActivate()
 
 	if (m_pSwapChain && !is_windowed)
 	{
-        ShowWindow(m_hWnd, SW_RESTORE);
+        if (!strstr(Core.Params, "-headless")) // mp
+            ShowWindow(m_hWnd, SW_RESTORE);
         m_pSwapChain->SetFullscreenState(TRUE, m_pOutput);
 
 #ifdef USE_DX11
@@ -1241,14 +1245,19 @@ void CHW::updateWindowProps(HWND m_hWnd)
                 monY + m_rcWindowBounds.top,
                 (m_rcWindowBounds.right - m_rcWindowBounds.left),
                 (m_rcWindowBounds.bottom - m_rcWindowBounds.top),
-                SWP_SHOWWINDOW | SWP_NOCOPYBITS | SWP_DRAWFRAME);
+                (strstr(Core.Params, "-headless") ? SWP_HIDEWINDOW : SWP_SHOWWINDOW) | SWP_NOCOPYBITS | SWP_DRAWFRAME); // mp
         }
 	}
 	else
 	{
-        SetWindowLong(m_hWnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        SetWindowLong(m_hWnd, GWL_STYLE, WS_POPUP | (strstr(Core.Params, "-headless") ? 0 : WS_VISIBLE)); // mp
     }
 
+    if (strstr(Core.Params, "-headless")) // mp: never show or capture input
+    {
+        ShowWindow(m_hWnd, SW_HIDE);
+        return;
+    }
     ShowCursor(FALSE);
     SetForegroundWindow(m_hWnd);
     RECT winRect;

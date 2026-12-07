@@ -14,7 +14,7 @@ void CSound_manager_interface::_create(int stage)
 		SoundRender = SoundRenderA;
 		Sound = SoundRender;
 
-		if (strstr(Core.Params, "-nosound") || strstr(Core.Params, "-headless")) // mmo: headless implies no sound
+		if (strstr(Core.Params, "-nosound") || strstr(Core.Params, "-headless")) // mp: headless implies no sound
 		{
 			SoundRender->bPresent = FALSE;
 			return;

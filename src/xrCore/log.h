@@ -20,6 +20,7 @@ void XRCORE_API CreateLog(BOOL no_log = FALSE);
 void InitLog();
 void CloseLog();
 void XRCORE_API FlushLog();
+void XRCORE_API mp_attach_console(const char* title); // headless worker terminal (important lines only)
 
 extern XRCORE_API xr_vector<xr_string> LogFile;
 extern XRCORE_API BOOL LogExecCB;

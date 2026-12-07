@@ -84,6 +84,41 @@ std::string timeInHMSMMM()
 	return getCurrentTimeStamp("%H:%M:%S");
 }
 
+// mp: headless worker console. Mirrors only the important log lines (warnings, errors,
+// [mp] status) to a real console window, like a dedicated-server terminal.
+static HANDLE s_mpCon = nullptr;
+
+void mp_attach_console(const char* title)
+{
+	if (s_mpCon || !AllocConsole()) return;
+	SetConsoleTitleA(title);
+	s_mpCon = GetStdHandle(STD_OUTPUT_HANDLE);
+	DWORD mode = 0;
+	if (GetConsoleMode(s_mpCon, &mode))
+		SetConsoleMode(s_mpCon, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+	static const char banner[] = "\x1b[96m[mp] Anomaly level worker (headless). Close this window to stop it.\x1b[0m\r\n";
+	DWORD w;
+	WriteConsoleA(s_mpCon, banner, DWORD(sizeof(banner) - 1), &w, nullptr);
+}
+
+static void mp_console_write(const char* line)
+{
+	// first char may be a console mark ('!' warning, '*' info, '-' ok, '~' ...)
+	const bool err = strstr(line, "[error]") || strstr(line, "FATAL") || strstr(line, "Expression");
+	const bool warn = line[0] == '!' && !strstr(line, "Unknown command"); // startup noise from modded cvars
+	const bool mp = strstr(line, "[mp]") != nullptr;
+	const bool key = strstr(line, "Creating new game") || strstr(line, "New game is") || strstr(line, "Starting Main Loop");
+	if (!(err || warn || mp || key)) return;
+	const char* col = err ? "\x1b[91m" : warn ? "\x1b[93m" : mp ? "\x1b[96m" : "\x1b[92m";
+	char buf[1024];
+	SYSTEMTIME st;
+	GetLocalTime(&st);
+	const int n = _snprintf_s(buf, sizeof(buf), _TRUNCATE, "\x1b[90m%02d:%02d:%02d %s%s\x1b[0m\r\n", st.wHour, st.wMinute,
+	                          st.wSecond, col, line);
+	DWORD w;
+	if (n > 0) WriteConsoleA(s_mpCon, buf, DWORD(n), &w, nullptr);
+}
+
 BOOL logTimestamps = FALSE;
 enum Console_mark;
 extern bool is_console_mark(Console_mark type);
@@ -142,6 +177,8 @@ void AddOne(const char* split)
 
 	//exec CallBack
 	if (LogExecCB && LogCB)LogCB(split);
+
+	if (s_mpCon) mp_console_write(split);
 
 	logCS.Leave();
 }
