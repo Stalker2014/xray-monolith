@@ -114,7 +114,7 @@ void CALifeUpdateManager::update_scheduled(bool init_ef)
 
 // mp: headless proof-of-life. Every ~5 s: update cycles, online/offline counts, game time, and how many
 // offline monsters/squads changed position since the previous report (offline movement == A-Life simulating).
-static void mp_alife_report(CALifeObjectRegistry& reg, ALife::_TIME_ID gt, u32& cycles)
+static void mp_alife_report(CALifeObjectRegistry& reg, ALife::_TIME_ID gt, u32& cycles, u32 anchors)
 {
 	static u64 s_last = 0;
 	static xr_map<ALife::_OBJECT_ID, Fvector> s_pos;
@@ -136,8 +136,8 @@ static void mp_alife_report(CALifeObjectRegistry& reg, ALife::_TIME_ID gt, u32& 
 		if (it == s_pos.end()) s_pos[kv.first] = o->o_Position;
 		else if (!it->second.similar(o->o_Position, 0.01f)) { moved++; it->second = o->o_Position; }
 	}
-	Msg("[mp] alife cycles=%u (%.1f/s) objects=%u online=%u offline=%u offline_squads=%u offline_movers=%u moved_since_last=%u game_time_s=%llu",
-	    cycles, cycles * 1000.0f / dt, total, online, offline, groups, tracked, moved,
+	Msg("[mp] alife cycles=%u (%.1f/s) objects=%u online=%u offline=%u offline_squads=%u offline_movers=%u moved_since_last=%u anchors=%u game_time_s=%llu",
+	    cycles, cycles * 1000.0f / dt, total, online, offline, groups, tracked, moved, anchors,
 	    (unsigned long long)(gt / 1000));
 	cycles = 0;
 }
@@ -151,7 +151,7 @@ void CALifeUpdateManager::update()
 	{
 		static u32 s_cycles = 0;
 		s_cycles++;
-		mp_alife_report(objects(), time_manager().game_time(), s_cycles);
+		mp_alife_report(objects(), time_manager().game_time(), s_cycles, (u32)m_anchors.size());
 	}
 }
 
