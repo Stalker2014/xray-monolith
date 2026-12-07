@@ -22,6 +22,8 @@
 #include "restriction_space.h"
 #include "profiler.h"
 #include "mt_config.h"
+#include "../xrCore/mp_systime.h"
+#include "xrServer_Objects_ALife_Monsters.h"
 
 using namespace ALife;
 #ifdef	ENGINE_LUA_ALIFE_UPDAGE_MANAGER_CALLBACKS
@@ -110,10 +112,47 @@ void CALifeUpdateManager::update_scheduled(bool init_ef)
 	STOP_PROFILE
 }
 
+// mp: headless proof-of-life. Every ~5 s: update cycles, online/offline counts, game time, and how many
+// offline monsters/squads changed position since the previous report (offline movement == A-Life simulating).
+static void mp_alife_report(CALifeObjectRegistry& reg, ALife::_TIME_ID gt, u32& cycles)
+{
+	static u64 s_last = 0;
+	static xr_map<ALife::_OBJECT_ID, Fvector> s_pos;
+	const u64 now = GetTickCount64();
+	if (now - s_last < 5000) return;
+	const u64 dt = s_last ? now - s_last : 5000;
+	s_last = now;
+	u32 total = 0, online = 0, offline = 0, groups = 0, moved = 0, tracked = 0;
+	for (auto& kv : reg.objects())
+	{
+		CSE_ALifeDynamicObject* o = kv.second;
+		total++;
+		if (o->m_bOnline) { online++; continue; }
+		offline++;
+		if (o->cast_online_offline_group()) groups++;
+		if (!o->cast_monster_abstract() && !o->cast_online_offline_group()) continue;
+		tracked++;
+		auto it = s_pos.find(kv.first);
+		if (it == s_pos.end()) s_pos[kv.first] = o->o_Position;
+		else if (!it->second.similar(o->o_Position, 0.01f)) { moved++; it->second = o->o_Position; }
+	}
+	Msg("[mp] alife cycles=%u (%.1f/s) objects=%u online=%u offline=%u offline_squads=%u offline_movers=%u moved_since_last=%u game_time_s=%llu",
+	    cycles, cycles * 1000.0f / dt, total, online, offline, groups, tracked, moved,
+	    (unsigned long long)(gt / 1000));
+	cycles = 0;
+}
+
 void CALifeUpdateManager::update()
 {
+	mp_scope _mp(MP_ALIFE);
 	update_switch();
 	update_scheduled(false);
+	if (g_mp_headless)
+	{
+		static u32 s_cycles = 0;
+		s_cycles++;
+		mp_alife_report(objects(), time_manager().game_time(), s_cycles);
+	}
 }
 
 void CALifeUpdateManager::shedule_Update(u32 dt)

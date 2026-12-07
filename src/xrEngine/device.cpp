@@ -400,6 +400,7 @@ void mt_FreezeThread(void *ptr) {
 }
 
 #include <algorithm>
+#include "../xrCore/mp_systime.h"
 
 void CRenderDevice::on_idle()
 {
@@ -426,8 +427,14 @@ void CRenderDevice::on_idle()
 
 		LARGE_INTEGER now;
 		QueryPerformanceCounter(&now);
+		static xr_vector<float> s_sys_ms[MP_SYS_COUNT];
+		static const char* const s_sys_name[MP_SYS_COUNT] = {"alife", "lua", "phys", "sched", "objects", "render"};
 		if (s_frame_start.QuadPart)
+		{
 			s_work_ms.push_back(float(now.QuadPart - s_frame_start.QuadPart) * 1000.0f / s_freq.QuadPart);
+			for (int i = 0; i < MP_SYS_COUNT; i++)
+				s_sys_ms[i].push_back(float(InterlockedExchange64(&g_mp_sys_us[i], 0)) / 1000.0f);
+		}
 
 		// pace: sleep out the remainder of the tick period, spin the last ~1 ms
 		const double period_ms = 1000.0 / s_hz;
@@ -443,6 +450,29 @@ void CRenderDevice::on_idle()
 		}
 		s_frame_start = now;
 
+		// mp: ops/test hook, once a second run console commands from mp_cmd.txt (cwd), then delete it
+		if (g_pGameLevel && dwFrame % s_hz == 0)
+		{
+			if (FILE* f = fopen("mp_cmd.txt", "r"))
+			{
+				char line[512];
+				xr_vector<xr_string> cmds;
+				while (fgets(line, sizeof(line), f))
+				{
+					xr_string c = line;
+					while (!c.empty() && (c.back() == '\n' || c.back() == '\r')) c.pop_back();
+					if (!c.empty()) cmds.push_back(c);
+				}
+				fclose(f);
+				remove("mp_cmd.txt");
+				for (auto& c : cmds)
+				{
+					Msg("[mp] exec: %s", c.c_str());
+					Console->Execute(c.c_str());
+				}
+			}
+		}
+
 		if (!s_hb.QuadPart) s_hb = now;
 		if (double(now.QuadPart - s_hb.QuadPart) / s_freq.QuadPart >= 5.0)
 		{
@@ -452,6 +482,18 @@ void CRenderDevice::on_idle()
 			Msg("[mp] heartbeat level=%s frame=%u ticks=%zu hz=%u work_ms p50=%.2f p99=%.2f max=%.2f",
 			    g_pGameLevel ? g_pGameLevel->name().c_str() : "<none>", dwFrame, n, s_hz, pct(0.5), pct(0.99),
 			    n ? s_work_ms.back() : 0.0f);
+			char sys[512];
+			int len = 0;
+			for (int i = 0; i < MP_SYS_COUNT; i++)
+			{
+				auto& v = s_sys_ms[i];
+				std::sort(v.begin(), v.end());
+				const size_t m = v.size();
+				len += _snprintf_s(sys + len, sizeof(sys) - len, _TRUNCATE, " %s=%.2f/%.2f/%.2f", s_sys_name[i],
+				                   m ? v[m / 2] : 0.0f, m ? v[std::min(m - 1, size_t(0.99 * m))] : 0.0f, m ? v.back() : 0.0f);
+				v.clear();
+			}
+			Msg("[mp] systems p50/p99/max ms (sched and objects include alife/lua; lua = script processor + GC only):%s", sys);
 			FlushLog();
 			s_work_ms.clear();
 			s_hb = now;
@@ -626,7 +668,7 @@ void CRenderDevice::on_idle()
 	if (b_is_Active && Begin())
 	{
 		START_PROFILE("Process seqRender", PROF_CAT(Rendering));
-		seqRender.Process(rp_Render);
+		{ mp_scope _mp(MP_RENDER); seqRender.Process(rp_Render); }
 		STOP_PROFILE;
 
 		if (psDeviceFlags.test(rsCameraPos) || psDeviceFlags.test(rsStatistic) || Statistic->errors.size())

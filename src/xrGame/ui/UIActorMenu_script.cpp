@@ -36,27 +36,27 @@ using namespace luabind;
 
 CUIActorMenu* GetActorMenu()
 {
-	return &CurrentGameUI()->GetActorMenu();
+	return CurrentGameUI() ? &CurrentGameUI()->GetActorMenu() : nullptr;
 }
 
 CUIPdaWnd* GetPDAMenu()
 {
-	return &CurrentGameUI()->GetPdaMenu();
+	return CurrentGameUI() ? &CurrentGameUI()->GetPdaMenu() : nullptr;
 }
 
 CUIMainIngameWnd* GetMainGameMenu()
 {
-	return CurrentGameUI()->UIMainIngameWnd;
+	return CurrentGameUI() ? CurrentGameUI()->UIMainIngameWnd : nullptr;
 }
 
 CUIMessagesWindow* GetMessagesMenu()
 {
-	return CurrentGameUI()->m_pMessagesWnd;
+	return CurrentGameUI() ? CurrentGameUI()->m_pMessagesWnd : nullptr;
 }
 
 u8 GrabMenuMode()
 {
-	return (u8)(CurrentGameUI()->GetActorMenu().GetMenuMode());
+	return CurrentGameUI() ? (u8)(CurrentGameUI()->GetActorMenu().GetMenuMode()) : 0;
 }
 
 CScriptGameObject* CUIActorMenu::GetCurrentItemAsGameObject()

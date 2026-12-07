@@ -189,6 +189,7 @@ void IGame_Level::OnRender()
 #endif
 }
 
+#include "../xrCore/mp_systime.h"
 void IGame_Level::OnFrame()
 {
 	PROF_EVENT("IGame_Level::OnFrame()", PROF_CAT(GameLogic));
@@ -197,7 +198,7 @@ void IGame_Level::OnFrame()
 
 	// Update all objects
 	VERIFY(bReady);
-	Objects.Update(false);
+	{ mp_scope _mp(MP_OBJ); Objects.Update(false); }
 	g_hud->OnFrame();
 
 	// Ambience

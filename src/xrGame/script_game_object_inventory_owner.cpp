@@ -131,6 +131,8 @@ void _give_news(LPCSTR caption, LPCSTR text, LPCSTR texture_name, int delay, int
 
 	news_data.texture_name = texture_name;
 
+	if (!g_actor) return; // mp: headless worker may have no actor
+
 	if (delay == 0)
 		Actor()->AddGameNews(news_data);
 	else
@@ -1172,6 +1174,7 @@ void CScriptGameObject::RunTalkDialog(CScriptGameObject* pToWho, bool disable_br
 
 void CScriptGameObject::ActorLookAtPoint(Fvector point)
 {
+	if (!g_actor) return;
 	CCameraBase* c = Actor()->cam_FirstEye();
 	CCameraFirstEye* cf = smart_cast<CCameraFirstEye*>(c);
 	cf->LookAtPoint(point);
@@ -1179,6 +1182,7 @@ void CScriptGameObject::ActorLookAtPoint(Fvector point)
 
 void CScriptGameObject::ActorStopLookAtPoint()
 {
+	if (!g_actor) return;
 	CCameraBase* c = Actor()->cam_FirstEye();
 	CCameraFirstEye* cf = smart_cast<CCameraFirstEye*>(c);
 	cf->StopLookAtPoint();

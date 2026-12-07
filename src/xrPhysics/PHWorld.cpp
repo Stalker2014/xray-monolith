@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "PHWorld.h"
+#include "../xrCore/mp_systime.h"
 #include "tri-colliderknoopc/dTriList.h"
 #include "PhysicsCommon.h"
 //#include "Level.h"
@@ -306,6 +307,7 @@ static u32 start_time = 0;
 
 void CPHWorld::Step()
 {
+	mp_scope _mp(MP_PHYS);
 	PROF_EVENT("CPHWorld::Step", PROF_CAT(Physics));
 #ifdef DEBUG
 	debug_output().dbg_reused_queries_per_step()	=0			;

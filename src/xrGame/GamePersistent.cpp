@@ -1,4 +1,5 @@
 #include "pch_script.h"
+#include "../xrCore/mp_systime.h"
 #include "gamepersistent.h"
 #include "../xrEngine/fmesh.h"
 #include "../xrEngine/xr_ioconsole.h"
@@ -817,7 +818,7 @@ void CGamePersistent::OnFrame()
 	__super::OnFrame();
 
 	if (!Device.Paused())
-		Engine.Sheduler.Update();
+		{ mp_scope _mp(MP_SCHED); Engine.Sheduler.Update(); }
 
 	// update weathers ambient
 	if (!Device.Paused())

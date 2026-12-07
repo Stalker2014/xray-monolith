@@ -1,4 +1,5 @@
 #include "pch_script.h"
+#include "../xrCore/mp_systime.h"
 #include "../xrEngine/xr_ioconsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
 #include "../xrEngine/customhud.h"
@@ -558,6 +559,29 @@ public:
 		xr_sprintf(str, sizeof(str), "%3.5f  (current)  [0.0,1000.0]", v);
 		tips.push_back(str);
 		IConsole_Command::fill_tips(tips, mode);
+	}
+};
+
+// mp: mp_anchor_set x y z | mp_anchor_add x y z | mp_anchor_clear -- A-Life switch anchors (headless only)
+class CCC_MpAnchor : public IConsole_Command
+{
+	int m_mode; // 0 set, 1 add, 2 clear
+public:
+	CCC_MpAnchor(LPCSTR N, int mode) : IConsole_Command(N), m_mode(mode) { bEmptyArgsHandled = (mode == 2); }
+	virtual void Execute(LPCSTR args)
+	{
+		if (!g_mp_headless || !ai().get_alife()) { Log("!mp anchors: headless alife only"); return; }
+		CALifeSimulator* sim = const_cast<CALifeSimulator*>(ai().get_alife());
+		xr_vector<Fvector> a;
+		if (m_mode == 1) a = sim->m_anchors;
+		if (m_mode != 2)
+		{
+			Fvector v;
+			if (sscanf(args, "%f %f %f", &v.x, &v.y, &v.z) != 3) { Log("!usage: x y z"); return; }
+			a.push_back(v);
+		}
+		sim->set_anchors(a);
+		Msg("[mp] anchors=%u", (u32)a.size());
 	}
 };
 
@@ -2578,6 +2602,11 @@ void CCC_RegisterCommands()
 	CMD1(CCC_ALifeSwitchDistance, "al_switch_distance");		// set switch distance
 	CMD1(CCC_ALifeSwitchFactor, "al_switch_factor");		// set switch factor
 #endif // #ifndef MASTER_GOLD
+
+	// mp: A-Life switch anchors (always registered, only work when -headless)
+	CMD2(CCC_MpAnchor, "mp_anchor_set", 0);
+	CMD2(CCC_MpAnchor, "mp_anchor_add", 1);
+	CMD2(CCC_MpAnchor, "mp_anchor_clear", 2);
 
 	CMD1(CCC_ALifeProcessTime, "al_process_time"); // set process time
 	CMD1(CCC_ALifeObjectsPerUpdate, "al_objects_per_update"); // set process time

@@ -161,7 +161,7 @@ void CSE_ALifeGroupAbstract::try_switch_offline()
 				// to switch offline
 				break;
 
-			if (I->alife().graph().actor()->o_Position.distance_to(tpGroupMember->o_Position) <= I
+			if (I->alife().dist_to_anchors(tpGroupMember->o_Position) <= I
 			                                                                                     ->alife().
 			                                                                                     offline_distance())
 				// so, it is not ready, breaking a cycle, because we can't 

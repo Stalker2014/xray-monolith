@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "pch_script.h"
+#include "../xrCore/mp_systime.h"
 #include "../xrEngine/LightAnimLibrary.h"
 #include "level.h"
 #include "actor.h"
@@ -636,12 +637,12 @@ void start_stop_menu(CUIDialogWnd* pDialog, bool bDoHideIndicators)
 
 void add_dialog_to_render(CUIDialogWnd* pDialog)
 {
-	CurrentGameUI()->AddDialogToRender(pDialog);
+	if (CurrentGameUI()) CurrentGameUI()->AddDialogToRender(pDialog);
 }
 
 void remove_dialog_to_render(CUIDialogWnd* pDialog)
 {
-	CurrentGameUI()->RemoveDialogToRender(pDialog);
+	if (CurrentGameUI()) CurrentGameUI()->RemoveDialogToRender(pDialog);
 }
 
 void hide_indicators()
@@ -841,6 +842,7 @@ void iterate_sounds2(LPCSTR prefix, u32 max_count, ::luabind::object object, ::l
 
 float add_cam_effector(LPCSTR fn, int id, bool cyclic, LPCSTR cb_func)
 {
+	if (!g_actor) return 0.f; // mp: no actor in a headless worker
 	CAnimatorCamEffectorScriptCB* e = xr_new<CAnimatorCamEffectorScriptCB>(cb_func);
 	e->SetType((ECamEffectorType)id);
 	e->SetCyclic(cyclic);
@@ -851,6 +853,7 @@ float add_cam_effector(LPCSTR fn, int id, bool cyclic, LPCSTR cb_func)
 
 float add_cam_effector(LPCSTR fn, int id, bool cyclic, LPCSTR cb_func, float cam_fov)
 {
+	if (!g_actor) return 0.f; // mp: no actor in a headless worker
 	CAnimatorCamEffectorScriptCB* e = xr_new<CAnimatorCamEffectorScriptCB>(cb_func);
 	if (cam_fov)
 	{
@@ -866,6 +869,7 @@ float add_cam_effector(LPCSTR fn, int id, bool cyclic, LPCSTR cb_func, float cam
 
 float add_cam_effector(LPCSTR fn, int id, bool cyclic, LPCSTR cb_func, float cam_fov, bool b_hud)
 {
+	if (!g_actor) return 0.f; // mp: no actor in a headless worker
 	CAnimatorCamEffectorScriptCB* e = xr_new<CAnimatorCamEffectorScriptCB>(cb_func);
 	if (cam_fov)
 	{
@@ -882,6 +886,7 @@ float add_cam_effector(LPCSTR fn, int id, bool cyclic, LPCSTR cb_func, float cam
 
 float add_cam_effector(LPCSTR fn, int id, bool cyclic, LPCSTR cb_func, float cam_fov, bool b_hud, float power)
 {
+	if (!g_actor) return 0.f; // mp: no actor in a headless worker
 	CAnimatorCamEffectorScriptCB* e = xr_new<CAnimatorCamEffectorScriptCB>(cb_func);
 	if (cam_fov)
 	{
@@ -992,6 +997,7 @@ bool getCamEffectorTransformData(::luabind::object& t, LPCSTR animationFile)
 // demonized: Set custom camera position and direction with movement smoothing (for cutscenes, etc)
 void set_cam_position_direction(Fvector& position, Fvector& direction, unsigned int smoothing, bool hudEnabled, bool hudAffect)
 {
+	if (!g_actor) return;
 	CActor* actor = Actor();
 	actor->initFPCam();
 	actor->m_FPCam->m_HPB.set(direction);
@@ -1018,17 +1024,20 @@ void set_cam_position_direction(Fvector& position, Fvector& direction, unsigned 
 
 void remove_cam_position_direction() 
 {
+	if (!g_actor) return; // mp: no actor in a headless worker
 	CActor* actor = Actor();
 	actor->removeFPCam();
 }
 
 void remove_cam_effector(int id)
 {
+	if (!g_actor) return; // mp: no actor in a headless worker
 	Actor()->Cameras().RemoveCamEffector((ECamEffectorType)id);
 }
 
 void set_cam_effector_factor(int id, float factor)
 {
+	if (!g_actor) return; // mp: no actor in a headless worker
 	CAnimatorCamEffectorScriptCB* e = smart_cast<CAnimatorCamEffectorScriptCB*>(Actor()->Cameras().GetCamEffector((ECamEffectorType)id));
 	if (e)
 		e->SetPower(factor);
@@ -1036,12 +1045,14 @@ void set_cam_effector_factor(int id, float factor)
 
 float get_cam_effector_factor(int id)
 {
+	if (!g_actor) return 0.f; // mp: no actor in a headless worker
 	CAnimatorCamEffectorScriptCB* e = smart_cast<CAnimatorCamEffectorScriptCB*>(Actor()->Cameras().GetCamEffector((ECamEffectorType)id));
 	return e ? e->GetPower() : 0.0f;
 }
 
 float get_cam_effector_length(int id)
 {
+	if (!g_actor) return 0.f; // mp: no actor in a headless worker
 	CAnimatorCamEffectorScriptCB* e = smart_cast<CAnimatorCamEffectorScriptCB*>(Actor()->Cameras().GetCamEffector((ECamEffectorType)id));
 	return e ? e->GetAnimatorLength() : 0.0f;
 }
@@ -1049,6 +1060,7 @@ float get_cam_effector_length(int id)
 
 bool check_cam_effector(int id)
 {
+	if (!g_actor) return false; // mp: no actor in a headless worker
 	CAnimatorCamEffectorScriptCB* e = smart_cast<CAnimatorCamEffectorScriptCB*>(Actor()->Cameras().GetCamEffector((ECamEffectorType)id));
 	if (e)
 	{
@@ -1099,16 +1111,19 @@ void set_music_volume(float v) {
 
 void add_actor_points(LPCSTR sect, LPCSTR detail_key, int cnt, int pts)
 {
+	if (!g_actor) return; // mp: no actor in a headless worker
 	return Actor()->StatisticMgr().AddPoints(sect, detail_key, cnt, pts);
 }
 
 void add_actor_points_str(LPCSTR sect, LPCSTR detail_key, LPCSTR str_value)
 {
+	if (!g_actor) return; // mp: no actor in a headless worker
 	return Actor()->StatisticMgr().AddPoints(sect, detail_key, str_value);
 }
 
 int get_actor_points(LPCSTR sect)
 {
+	if (!g_actor) return 0; // mp: no actor in a headless worker
 	return Actor()->StatisticMgr().GetSectionPoints(sect);
 }
 
@@ -1117,11 +1132,13 @@ int get_actor_points(LPCSTR sect)
 
 void add_complex_effector(LPCSTR section, int id)
 {
+	if (!g_actor) return; // mp: no actor in a headless worker
 	AddEffector(Actor(), id, section);
 }
 
 void remove_complex_effector(int id)
 {
+	if (!g_actor) return; // mp: no actor in a headless worker
 	RemoveEffector(Actor(), id);
 }
 
@@ -1129,6 +1146,7 @@ void remove_complex_effector(int id)
 
 void add_pp_effector(LPCSTR fn, int id, bool cyclic)
 {
+	if (!g_actor) return; // mp: no actor in a headless worker
 	CPostprocessAnimator* pp = xr_new<CPostprocessAnimator>(id, cyclic);
 	pp->Load(fn);
 	Actor()->Cameras().AddPPEffector(pp);
@@ -1136,6 +1154,7 @@ void add_pp_effector(LPCSTR fn, int id, bool cyclic)
 
 void remove_pp_effector(int id)
 {
+	if (!g_actor) return; // mp: no actor in a headless worker
 	CPostprocessAnimator* pp = smart_cast<CPostprocessAnimator*>(Actor()->Cameras().GetPPEffector((EEffectorPPType)id));
 
 	if (pp) pp->Stop(1.0f);
@@ -1143,6 +1162,7 @@ void remove_pp_effector(int id)
 
 void set_pp_effector_factor(int id, float f, float f_sp)
 {
+	if (!g_actor) return;
     CPostprocessAnimator* pp = smart_cast<CPostprocessAnimator*>(Actor()->Cameras().GetPPEffector((EEffectorPPType)id));
 
     if (pp) pp->SetDesiredFactor(f, f_sp);
@@ -1150,6 +1170,7 @@ void set_pp_effector_factor(int id, float f, float f_sp)
 
 void set_pp_effector_factor2(int id, float f)
 {
+	if (!g_actor) return;
     CPostprocessAnimator* pp = smart_cast<CPostprocessAnimator*>(Actor()->Cameras().GetPPEffector((EEffectorPPType)id));
 
     if (pp) pp->SetCurrentFactor(f);
@@ -1157,6 +1178,7 @@ void set_pp_effector_factor2(int id, float f)
 
 bool check_pp_effector(int id)
 {
+	if (!g_actor) return false;
     CPostprocessAnimator* pp = smart_cast<CPostprocessAnimator*>(Actor()->Cameras().GetPPEffector((EEffectorPPType)id));
     if (pp)
     {
@@ -1167,12 +1189,14 @@ bool check_pp_effector(int id)
 
 float get_pp_effector_factor(int id)
 {
+	if (!g_actor) return 0.f;
     CPostprocessAnimator* pp = smart_cast<CPostprocessAnimator*>(Actor()->Cameras().GetPPEffector((EEffectorPPType)id));
     return pp ? pp->GetCurrentFactor() : 0.0f;
 }
 
 float get_pp_effector_length(int id)
 {
+	if (!g_actor) return 0.f;
     CPostprocessAnimator* pp = smart_cast<CPostprocessAnimator*>(Actor()->Cameras().GetPPEffector((EEffectorPPType)id));
     return pp ? pp->GetLength() : 0.0f;
 }
@@ -1326,8 +1350,29 @@ u32 render_get_dx_level()
 CUISequencer* g_tutorial = NULL;
 CUISequencer* g_tutorial2 = NULL;
 
+// mp: headless worker helpers exposed to Lua
+bool mp_is_headless() { return g_mp_headless; }
+
+// mp: anchors for the A-Life online/offline switch; table of vectors, empty/nil clears
+void mp_set_anchors(::luabind::object const& tbl)
+{
+	if (!ai().get_alife()) return;
+	xr_vector<Fvector> a;
+	if (tbl && tbl.type() == LUA_TTABLE)
+		for (int i = 1;; i++)
+		{
+			::luabind::object o = tbl[i];
+			if (!o || o.type() == LUA_TNIL) break;
+			std::optional<Fvector> v = ::luabind::object_cast_nothrow<Fvector>(o);
+			if (v) a.push_back(*v);
+		}
+	const_cast<CALifeSimulator*>(ai().get_alife())->set_anchors(a);
+	Msg("[mp] anchors set: %u", (u32)a.size());
+}
+
 void start_tutorial(LPCSTR name)
 {
+	if (g_mp_headless) return; // mp: tutorial waits for input and ends in main_menu
 	if (g_tutorial)
 	{
 		VERIFY(!g_tutorial2);
@@ -3085,6 +3130,8 @@ void CLevel::script_register(lua_State* L)
 			def("disable_input", disable_input),
 			def("enable_input", enable_input),
 			def("is_input_captured", is_input_captured),
+			def("mp_is_headless", &mp_is_headless),
+			def("mp_set_anchors", &mp_set_anchors),
 			def("spawn_phantom", spawn_phantom),
 
 			def("get_bounding_volume", get_bounding_volume),

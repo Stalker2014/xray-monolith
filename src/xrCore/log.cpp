@@ -86,10 +86,14 @@ std::string timeInHMSMMM()
 
 // mp: headless worker console. Mirrors only the important log lines (warnings, errors,
 // [mp] status) to a real console window, like a dedicated-server terminal.
+#include "mp_systime.h"
+XRCORE_API bool g_mp_headless = false;
+XRCORE_API volatile LONG64 g_mp_sys_us[MP_SYS_COUNT] = {};
 static HANDLE s_mpCon = nullptr;
 
 void mp_attach_console(const char* title)
 {
+	g_mp_headless = true;
 	if (s_mpCon || !AllocConsole()) return;
 	SetConsoleTitleA(title);
 	s_mpCon = GetStdHandle(STD_OUTPUT_HANDLE);
