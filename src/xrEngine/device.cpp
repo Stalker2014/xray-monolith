@@ -240,6 +240,14 @@ void CRenderDevice::PreCache(u32 amount, bool b_draw_loadscreen, bool b_wait_use
 		amount = 0;
 #endif
 
+	// mmo: headless workers never wait on the loading screen or precache frames
+	if (strstr(Core.Params, "-headless"))
+	{
+		amount = 0;
+		b_draw_loadscreen = false;
+		b_wait_user_input = false;
+	}
+
 	dwPrecacheFrame = dwPrecacheTotal = amount;
 	if (amount && !precache_light && g_pGameLevel && g_loading_events.empty())
 	{
@@ -394,6 +402,27 @@ void mt_FreezeThread(void *ptr) {
 void CRenderDevice::on_idle()
 {
 	FreezeTimer.Start();
+
+	// mmo: keep the render window hidden in headless mode (the renderer may show it on mode changes)
+	static const bool s_headless = strstr(Core.Params, "-headless") != nullptr;
+	if (s_headless && IsWindowVisible(m_hWnd))
+		ShowWindow(m_hWnd, SW_HIDE);
+
+	// mmo: headless heartbeat so a worker's progress is visible in the (buffered) log
+	if (s_headless)
+	{
+		static u32 s_last_ms = 0, s_last_frame = 0;
+		const u32 now = timeGetTime();
+		if (now - s_last_ms >= 5000)
+		{
+			const u32 frames = dwFrame - s_last_frame;
+			Msg("[mmo] heartbeat level=%s frame=%u fps=%.1f", g_pGameLevel ? g_pGameLevel->name().c_str() : "<none>",
+			    dwFrame, s_last_ms ? frames * 1000.0f / (now - s_last_ms) : 0.0f);
+			FlushLog();
+			s_last_ms = now;
+			s_last_frame = dwFrame;
+		}
+	}
 
 	if (!b_is_Ready)
 	{
@@ -709,7 +738,8 @@ void CRenderDevice::Run()
 	mt_bMustExit = FALSE;
 	thread_spawn(mt_FreezeThread, "Freeze detecting thread", 0, 0);
 	thread_spawn(mt_Thread, "X-RAY Secondary thread", 0, this);
-	thread_spawn(mt_DiscordThread, "X-RAY Discord thread", 0, 0);
+	if (!strstr(Core.Params, "-headless")) // mmo: no Discord presence on servers
+		thread_spawn(mt_DiscordThread, "X-RAY Discord thread", 0, 0);
 	// Message cycle
 	seqAppStart.Process(rp_AppStart);
 	m_pRender->ClearTarget();
