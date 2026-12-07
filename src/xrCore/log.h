@@ -14,6 +14,7 @@ void 	XRCORE_API		Log			(const char* msg, u32 dop);
 void 	XRCORE_API		Log			(const char* msg, int dop);
 void 	XRCORE_API		Log			(const char* msg, float dop);
 void 	XRCORE_API		LogWinErr(const char* msg, long err_code);
+void XRCORE_API mp_attach_console(const char* title); // headless worker terminal (important lines only)
 
 xr_string FormatString(LPCSTR fmt, ...);
 
@@ -81,3 +82,5 @@ private:
 public:
 	static xr_queue <LogRecord>* logData;
 };
+
+inline void FlushLog() { xrLogger::FlushLog(); } // mp: asynchronous, the log thread writes
