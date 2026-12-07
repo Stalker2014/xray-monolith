@@ -45,6 +45,11 @@ public:
 	IC float switch_distance() const;
 	IC void set_switch_distance(float switch_distance);
 	IC void set_switch_factor(float switch_factor);
+
+	// mp: headless anchors replace the actor as the online/offline reference. Empty list = actor position.
+	xr_vector<Fvector> m_anchors;
+	float dist_to_anchors(const Fvector& pos) const;
+	void set_anchors(const xr_vector<Fvector>& a) { m_anchors = a; }
 };
 
 #include "alife_switch_manager_inline.h"

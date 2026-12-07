@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 #include "alife_switch_manager.h"
 #include "xrServer_Objects_ALife.h"
 #include "alife_graph_registry.h"
@@ -108,7 +109,7 @@ void CALifeSwitchManager::switch_online(CSE_ALifeDynamicObject* object)
 	START_PROFILE("ALife/switch/switch_online", PROF_CAT(AI))
 #ifdef DEBUG
 //	if (psAI_Flags.test(aiALife))
-		Msg						("[LSS][%d] Going online [%d][%s][%d] ([%f][%f][%f] : [%f][%f][%f]), on '%s'",Device.dwFrame,Device.dwTimeGlobal,object->name_replace(), object->ID,VPUSH(graph().actor()->o_Position),VPUSH(object->o_Position), "*SERVER*");
+		Msg						("[LSS][%d] Going online [%d][%s][%d] ([%f][%f][%f] : [%f][%f][%f]), on '%s'",Device.dwFrame,Device.dwTimeGlobal,object->name_replace(), object->ID,VPUSH(graph().actor() ? graph().actor()->o_Position : object->o_Position),VPUSH(object->o_Position), "*SERVER*");
 #endif
 		object->switch_online();
 	STOP_PROFILE
@@ -119,7 +120,7 @@ void CALifeSwitchManager::switch_offline(CSE_ALifeDynamicObject* object)
 	START_PROFILE("ALife/switch/switch_offline", PROF_CAT(AI))
 #ifdef DEBUG
 //	if (psAI_Flags.test(aiALife))
-		Msg							("[LSS][%d] Going offline [%d][%s][%d] ([%f][%f][%f] : [%f][%f][%f]), on '%s'",Device.dwFrame,Device.dwTimeGlobal,object->name_replace(), object->ID,VPUSH(graph().actor()->o_Position),VPUSH(object->o_Position), "*SERVER*");
+		Msg							("[LSS][%d] Going offline [%d][%s][%d] ([%f][%f][%f] : [%f][%f][%f]), on '%s'",Device.dwFrame,Device.dwTimeGlobal,object->name_replace(), object->ID,VPUSH(graph().actor() ? graph().actor()->o_Position : object->o_Position),VPUSH(object->o_Position), "*SERVER*");
 #endif
 		object->switch_offline();
 	STOP_PROFILE
@@ -226,6 +227,17 @@ void CALifeSwitchManager::try_switch_offline(CSE_ALifeDynamicObject* I)
 	STOP_PROFILE
 }
 
+// mp: nearest anchor, or the actor when no anchors are set (stock behaviour)
+float CALifeSwitchManager::dist_to_anchors(const Fvector& pos) const
+{
+	if (!g_mp_headless || m_anchors.empty())
+		return graph().actor()->o_Position.distance_to(pos);
+	float best = flt_max;
+	for (const Fvector& a : m_anchors)
+		best = _min(best, a.distance_to(pos));
+	return best;
+}
+
 void CALifeSwitchManager::switch_object(CSE_ALifeDynamicObject* I)
 {
 	if (I->redundant())
@@ -233,6 +245,10 @@ void CALifeSwitchManager::switch_object(CSE_ALifeDynamicObject* I)
 		release(I);
 		return;
 	}
+
+	// mp: with anchors the ghost actor is no longer at distance 0 from itself; never switch it offline once online
+	if (g_mp_headless && I->m_bOnline && graph().actor() && I->ID == graph().actor()->ID)
+		return;
 
 	if (!synchronize_location(I))
 		return;

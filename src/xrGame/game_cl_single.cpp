@@ -40,7 +40,7 @@ char* game_cl_Single::getTeamSection(int Team)
 
 void game_cl_Single::OnDifficultyChanged()
 {
-	Actor()->OnDifficultyChanged();
+	if (g_actor) Actor()->OnDifficultyChanged(); // mp: may run before the actor spawns
 }
 
 #include "ai_space.h"

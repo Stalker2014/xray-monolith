@@ -1045,6 +1045,7 @@ BOOL mt_TaskManager = FALSE;
 extern xr_atomic_u32 g_prof_stalker_updates;
 extern xr_atomic_u32 g_prof_binder_updates;
 #endif
+#include "../xrCore/mp_systime.h"
 void CLevel::OnFrame()
 {
 	PROF_EVENT("CLevel::OnFrame()", PROF_CAT(GameLogic));
@@ -1217,7 +1218,7 @@ void CLevel::OnFrame()
 	if (!mt_ph_commander)
 	{
 		PROF_EVENT("m_ph_commander", PROF_CAT(Script));
-		ai().script_engine().script_process(ScriptEngine::eScriptProcessorLevel)->update();
+		{ mp_scope _mp(MP_LUA); ai().script_engine().script_process(ScriptEngine::eScriptProcessorLevel)->update(); }
 
 		{
 			PROF_EVENT("ph_commander", PROF_CAT(Physics));
@@ -1279,6 +1280,7 @@ extern BOOL psLua_ParallelGC_debug;
 
 void CLevel::script_gc()
 {
+	mp_scope _mp(MP_LUA);
 	PROF_TAG("lua KB", lua_gc(ai().script_engine().lua(), LUA_GCCOUNT, 0));
 	if (mt_ph_commander)
 	{
@@ -1316,6 +1318,7 @@ bool CLevel::Load(u32 dwNum)
 // demonized: called from Device, via Device.LuaGC pointer
 int CLevel::LuaGC()
 {
+	mp_scope _mp(MP_LUA);
     return lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLua_ParallelGCStep);
 }
 void CLevel::LuaGCDebug()
