@@ -665,7 +665,9 @@ void CRenderDevice::on_idle()
 	Statistic->RenderTOTAL_Real.FrameStart();
 	Statistic->RenderTOTAL_Real.Begin();
 
-	if (b_is_Active && Begin())
+	// mp: experiment, -mp_norender skips the whole render pass (Begin/seqRender/End) on headless workers
+	static const bool s_mp_norender = strstr(Core.Params, "-headless") && strstr(Core.Params, "-mp_norender");
+	if (b_is_Active && !s_mp_norender && Begin())
 	{
 		START_PROFILE("Process seqRender", PROF_CAT(Rendering));
 		{ mp_scope _mp(MP_RENDER); seqRender.Process(rp_Render); }
