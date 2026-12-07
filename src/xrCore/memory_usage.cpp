@@ -47,6 +47,8 @@ size_t xrMemory::mem_usage()
 		if (hinfo._useflag == _USEDENTRY)
 			bytesUsed += hinfo._size;
 	}
+	// mmo: this is a diagnostic only. _heapwalk can fail on the process heap with the
+	// current CRT/Windows heap, and a fatal here kills the game at the first vid_restart.
 	switch (status)
 	{
 	case _HEAPEMPTY:
@@ -54,13 +56,13 @@ size_t xrMemory::mem_usage()
 	case _HEAPEND:
 		break;
 	case _HEAPBADPTR:
-		FATAL("bad pointer to heap");
+		Msg("! [mmo] mem_usage: bad pointer to heap, stats incomplete");
 		break;
 	case _HEAPBADBEGIN:
-		FATAL("bad start of heap");
+		Msg("! [mmo] mem_usage: bad start of heap, stats incomplete");
 		break;
 	case _HEAPBADNODE:
-		FATAL("bad node in heap");
+		Msg("! [mmo] mem_usage: bad node in heap, stats incomplete");
 		break;
 	}
 	return bytesUsed;
