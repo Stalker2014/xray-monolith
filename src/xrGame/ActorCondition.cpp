@@ -1,5 +1,6 @@
 #include "pch_script.h"
 #include "actorcondition.h"
+#include "../xrCore/mp_systime.h"
 #include "actor.h"
 #include "actorEffector.h"
 #include "inventory.h"
@@ -30,6 +31,12 @@ BOOL GodMode()
 	if (GameID() == eGameIDSingle)
 		return psActorFlags.test(AF_GODMODE | AF_GODMODE_RT);
 	return FALSE;
+}
+
+BOOL GodMode(const CObject* who)
+{
+	if (g_mp_headless && who != (const CObject*)g_actor) return FALSE;
+	return GodMode();
 }
 
 CActorCondition::CActorCondition(CActor* object) :
@@ -211,12 +218,12 @@ void CActorCondition::UpdateCondition()
 				RemoveEffector(m_object,effAlcohol);
 		}
 	}
-	else if (GodMode())
+	else if (GodMode(m_object))
 	{
 		UpdateBoosters();
 	}
 
-	if (GodMode()) return;
+	if (GodMode(m_object)) return;
 	if (!object().g_Alive()) return;
 	if (!object().Local() && m_object != Level().CurrentViewEntity()) return;
 
@@ -518,7 +525,7 @@ void CActorCondition::UpdateSatiety()
 
 CWound* CActorCondition::ConditionHit(SHit* pHDS)
 {
-	if (GodMode()) return NULL;
+	if (GodMode(m_object)) return NULL;
 	return inherited::ConditionHit(pHDS);
 }
 
@@ -531,7 +538,7 @@ void CActorCondition::PowerHit(float power, bool apply_outfit)
 //weight - "удельный" вес от 0..1
 void CActorCondition::ConditionJump(float weight)
 {
-	if (GodMode())
+	if (GodMode(m_object))
 		return;
 	float power = m_fJumpPower;
 	power += m_fJumpWeightPower * weight * (weight > 1.f ? m_fOverweightJumpK : 1.f);
@@ -575,7 +582,7 @@ bool CActorCondition::IsCantWalk() const
 
 bool CActorCondition::IsCantWalkWeight()
 {
-	if (IsGameTypeSingle() && !GodMode())
+	if (IsGameTypeSingle() && !GodMode(m_object))
 	{
 		float max_w = m_object->MaxWalkWeight();
 

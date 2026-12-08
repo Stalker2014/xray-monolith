@@ -30,5 +30,7 @@ enum
 
 extern Flags32 psActorFlags;
 extern BOOL GodMode();
+class CObject;
+extern BOOL GodMode(const CObject* who); // mp: headless -> only the ghost actor is immortal
 
 extern int psActorSleepTime;

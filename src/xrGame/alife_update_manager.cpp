@@ -112,6 +112,7 @@ void CALifeUpdateManager::update_scheduled(bool init_ef)
 	STOP_PROFILE
 }
 
+void mp_avatar_status(); // console_commands.cpp
 // mp: headless proof-of-life. Every ~5 s: update cycles, online/offline counts, game time, and how many
 // offline monsters/squads changed position since the previous report (offline movement == A-Life simulating).
 static void mp_alife_report(CALifeObjectRegistry& reg, ALife::_TIME_ID gt, u32& cycles, u32 anchors)
@@ -140,6 +141,7 @@ static void mp_alife_report(CALifeObjectRegistry& reg, ALife::_TIME_ID gt, u32& 
 	    cycles, cycles * 1000.0f / dt, total, online, offline, groups, tracked, moved, anchors,
 	    (unsigned long long)(gt / 1000));
 	cycles = 0;
+	mp_avatar_status();
 }
 
 void CALifeUpdateManager::update()
@@ -151,7 +153,7 @@ void CALifeUpdateManager::update()
 	{
 		static u32 s_cycles = 0;
 		s_cycles++;
-		mp_alife_report(objects(), time_manager().game_time(), s_cycles, (u32)m_anchors.size());
+		mp_alife_report(objects(), time_manager().game_time(), s_cycles, (u32)(m_anchors.size() + m_avatars.size()));
 	}
 }
 

@@ -50,6 +50,16 @@ public:
 	xr_vector<Fvector> m_anchors;
 	float dist_to_anchors(const Fvector& pos) const;
 	void set_anchors(const xr_vector<Fvector>& a) { m_anchors = a; }
+
+	// mp: remote player avatars (second CSE_ALifeCreatureActor each). Their positions are also anchors; the ghost
+	// actor is only the reference while there are neither avatars nor explicit anchors.
+	struct mp_avatar_t { ALife::_OBJECT_ID id; Fvector pos; };
+	xr_map<u32, mp_avatar_t> m_avatars; // player id -> avatar
+	bool is_avatar(ALife::_OBJECT_ID id) const
+	{
+		for (auto& kv : m_avatars) if (kv.second.id == id) return true;
+		return false;
+	}
 };
 
 #include "alife_switch_manager_inline.h"

@@ -585,6 +585,151 @@ public:
 	}
 };
 
+// mp: remote player avatars. mp_player_add <id> x y z | mp_player_move <id> x y z | mp_player_remove <id> | mp_player_status
+// An avatar is a second CSE_ALifeCreatureActor (section mp_avatar, no ASPLAYER flag so g_actor stays the ghost).
+#include "ai/stalker/ai_stalker.h"
+#include "alife_graph_registry.h"
+#include "alife_object_registry.h"
+#include "Entity.h"
+#include "ai/monsters/monster_enemy_manager.h"
+#include "enemy_manager.h"
+#include "visual_memory_manager.h"
+#include "CharacterPhysicsSupport.h"
+static void mp_place_avatar_client(ALife::_OBJECT_ID id, const Fvector& pos)
+{
+	CActor* a = smart_cast<CActor*>(Level().Objects.net_Find(id));
+	if (!a) return; // not online yet: the entity position is used when it spawns
+	Fmatrix F = a->XFORM();
+	F.c = pos;
+	a->XFORM().set(F);
+	if (a->character_physics_support()->movement()->CharacterExist())
+	{
+		a->character_physics_support()->movement()->SetPosition(F.c);
+		a->character_physics_support()->movement()->SetVelocity(0.f, 0.f, 0.f);
+	}
+}
+
+void mp_avatar_status()
+{
+	CALifeSimulator* sim = const_cast<CALifeSimulator*>(ai().get_alife());
+	if (!sim || sim->m_avatars.empty()) return;
+	for (auto& kv : sim->m_avatars)
+	{
+		CActor* a = smart_cast<CActor*>(Level().Objects.net_Find(kv.second.id));
+		u32 aggro = 0, hostile60 = 0, npcs60 = 0; float nh = -1.f; Fvector nhp = {0, 0, 0}; const char* nhn = ""; int nhdiag = -2, nhsleep = -2, nhteam = -1, nhuseful = -2, nhsees = -2, nhenemy = -2, nhmem = -2, nhfeel = -2;
+		if (a)
+			for (u32 i = 0, n = Level().Objects.o_count(); i < n; i++)
+			{
+				CObject* o = Level().Objects.o_get_by_iterator(i);
+				const CEntityAlive* en = nullptr;
+				if (CAI_Stalker* s = smart_cast<CAI_Stalker*>(o)) { if (s->g_Alive()) en = s->memory().enemy().selected(); }
+				else if (CBaseMonster* m = smart_cast<CBaseMonster*>(o)) { if (m->g_Alive()) en = m->EnemyMan.get_enemy(); }
+				if (en == a) aggro++;
+				CEntityAlive* ea = smart_cast<CEntityAlive*>(o);
+				if (ea && ea != a && ea->g_Alive() && (smart_cast<CAI_Stalker*>(o) || smart_cast<CBaseMonster*>(o)) &&
+				    ea->Position().distance_to(a->Position()) < 60.f)
+				{
+					npcs60++;
+					if (ea->is_relation_enemy(a))
+					{
+						hostile60++;
+						float d = ea->Position().distance_to(a->Position());
+						if (nh < 0 || d < nh)
+						{
+							nh = d; nhp = ea->Position(); nhn = ea->cNameSect().c_str();
+							CBaseMonster* bm = smart_cast<CBaseMonster*>(o);
+							nhdiag = bm ? (bm->EnemyMan.is_enemy(a) ? 1 : 0) : -1;
+							nhsleep = bm ? (bm->m_bSleep ? 1 : 0) : -1;
+							nhteam = ea->g_Team();
+							CCustomMonster* cm = smart_cast<CCustomMonster*>(o);
+							nhuseful = cm ? (cm->memory().enemy().useful(a) ? 1 : 0) : -1;
+							if (cm) { xr_vector<CObject*> fv; cm->feel_vision_get(fv); nhfeel = (int)fv.size() * 10 + (std::find(fv.begin(), fv.end(), (CObject*)a) != fv.end() ? 1 : 0); }
+							nhsees = cm ? (cm->memory().visual().visible_now(a) ? 1 : 0) : -1;
+							nhenemy = bm ? (bm->EnemyMan.get_enemy() ? (bm->EnemyMan.get_enemy() == a ? 2 : 1) : 0) : -1;
+							nhmem = bm ? (int)bm->EnemyMemory.get_enemies_count() : -1;
+						}
+					}
+				}
+			}
+		Msg("[mp] avatar player=%u id=%u online=%d pos=%.1f,%.1f,%.1f real=%.1f,%.1f,%.1f health=%.3f aggro_on_it=%u npcs60=%u hostile60=%u",
+		    kv.first, kv.second.id, a ? 1 : 0, kv.second.pos.x, kv.second.pos.y, kv.second.pos.z,
+		    a ? a->Position().x : 0.f, a ? a->Position().y : 0.f, a ? a->Position().z : 0.f,
+		    a ? a->GetfHealth() : -1.f, aggro, npcs60, hostile60);
+		if (nh >= 0) Msg("[mp] avatar player=%u nearest_hostile=%s dist=%.1f at %.1f,%.1f,%.1f is_enemy=%d sleep=%d team=%d avatar_team=%d useful=%d sees=%d enemyman=%d enemymem=%d feel=%d", kv.first, nhn, nh, nhp.x, nhp.y, nhp.z, nhdiag, nhsleep, nhteam, (int)a->g_Team(), nhuseful, nhsees, nhenemy, nhmem, nhfeel);
+		if (a && !a->g_Alive()) Msg("[mp] avatar player=%u DEAD", kv.first);
+		if (CSE_ALifeDynamicObject* eo = ai().alife().objects().object(kv.second.id, true))
+		{
+			CSE_ALifeCreatureAbstract* ca = smart_cast<CSE_ALifeCreatureAbstract*>(eo);
+			Msg("[mp] avatar player=%u entity pos=%.1f,%.1f,%.1f node=%u gvid=%u ehealth=%.3f", kv.first,
+			    eo->o_Position.x, eo->o_Position.y, eo->o_Position.z, eo->m_tNodeID, (u32)eo->m_tGraphID, ca ? ca->get_health() : -9.f);
+		}
+	}
+}
+
+class CCC_MpPlayer : public IConsole_Command
+{
+	int m_mode; // 0 add, 1 move, 2 remove, 3 status
+public:
+	CCC_MpPlayer(LPCSTR N, int mode) : IConsole_Command(N), m_mode(mode) { bEmptyArgsHandled = (mode == 3); }
+	virtual void Execute(LPCSTR args)
+	{
+		if (!g_mp_headless || !ai().get_alife()) { Log("!mp player: headless alife only"); return; }
+		CALifeSimulator* sim = const_cast<CALifeSimulator*>(ai().get_alife());
+		if (m_mode == 3) { mp_avatar_status(); return; }
+		u32 pid = 0; Fvector v = {0, 0, 0};
+		int n = sscanf(args, "%u %f %f %f", &pid, &v.x, &v.y, &v.z);
+		if (n < (m_mode == 2 ? 1 : 4)) { Log("!usage: <id> x y z"); return; }
+		auto it = sim->m_avatars.find(pid);
+		if (m_mode == 0)
+		{
+			if (it != sim->m_avatars.end()) { Log("!mp player: id exists"); return; }
+			u32 lvid = ai().level_graph().vertex(u32(-1), v);
+			v.y = ai().level_graph().vertex_plane_y(lvid, v.x, v.z) + 0.2f; // snap to the AI map so a bad y cannot drop the avatar
+			GameGraph::_GRAPH_ID gvid = ai().cross_table().vertex(lvid).game_vertex_id();
+			CSE_Abstract* e = sim->spawn_item("mp_avatar", v, lvid, gvid, ALife::_OBJECT_ID(-1));
+			if (!e) { Log("!mp player: spawn failed"); return; }
+			sim->m_avatars[pid] = CALifeSimulator::mp_avatar_t{ e->ID, v };
+			Msg("[mp] player_add id=%u entity=%u pos=%.1f,%.1f,%.1f avatars=%u", pid, e->ID, v.x, v.y, v.z, (u32)sim->m_avatars.size());
+			return;
+		}
+		if (it == sim->m_avatars.end()) { Log("!mp player: unknown id"); return; }
+		CSE_ALifeDynamicObject* obj = ai().alife().objects().object(it->second.id, true);
+		if (m_mode == 1)
+		{
+			u32 lvid = ai().level_graph().vertex(u32(-1), v);
+			v.y = ai().level_graph().vertex_plane_y(lvid, v.x, v.z) + 0.2f;
+			it->second.pos = v;
+			if (obj)
+			{
+				GameGraph::_GRAPH_ID gvid = ai().cross_table().vertex(lvid).game_vertex_id();
+				if (gvid != obj->m_tGraphID) sim->graph().change(obj, obj->m_tGraphID, gvid);
+				obj->m_tNodeID = lvid;
+				obj->o_Position = v;
+			}
+			mp_place_avatar_client(it->second.id, v);
+			Msg("[mp] player_move id=%u pos=%.1f,%.1f,%.1f", pid, v.x, v.y, v.z);
+			return;
+		}
+		// remove
+		ALife::_OBJECT_ID eid = it->second.id;
+		sim->m_avatars.erase(it);
+		if (obj)
+		{
+			if (!obj->m_bOnline) sim->release(obj, true);
+			else
+			{
+				NET_Packet packet;
+				packet.w_begin(M_EVENT);
+				packet.w_u32(Level().timeServer());
+				packet.w_u16(GE_DESTROY);
+				packet.w_u16(eid);
+				Level().Send(packet, net_flags(TRUE, TRUE));
+			}
+		}
+		Msg("[mp] player_remove id=%u entity=%u avatars=%u", pid, eid, (u32)sim->m_avatars.size());
+	}
+};
+
 class CCC_ALifeSwitchDistance : public IConsole_Command
 {
 public:
@@ -2607,6 +2752,10 @@ void CCC_RegisterCommands()
 	CMD2(CCC_MpAnchor, "mp_anchor_set", 0);
 	CMD2(CCC_MpAnchor, "mp_anchor_add", 1);
 	CMD2(CCC_MpAnchor, "mp_anchor_clear", 2);
+	CMD2(CCC_MpPlayer, "mp_player_add", 0);
+	CMD2(CCC_MpPlayer, "mp_player_move", 1);
+	CMD2(CCC_MpPlayer, "mp_player_remove", 2);
+	CMD2(CCC_MpPlayer, "mp_player_status", 3);
 
 	CMD1(CCC_ALifeProcessTime, "al_process_time"); // set process time
 	CMD1(CCC_ALifeObjectsPerUpdate, "al_objects_per_update"); // set process time

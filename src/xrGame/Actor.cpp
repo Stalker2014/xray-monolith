@@ -670,7 +670,7 @@ void CActor::Hit(SHit* pHDS)
 
 	if (IsGameTypeSingle())
 	{
-		if (GodMode())
+		if (GodMode(this))
 		{
 			HDS.power = 0.0f;
 			inherited::Hit(&HDS);

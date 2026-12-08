@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "pch_script.h"
+#include "../xrCore/mp_systime.h"
 #include "visual_memory_manager.h"
 #include "ai/stalker/ai_stalker.h"
 #include "memory_space_impl.h"
@@ -340,6 +341,9 @@ float CVisualMemoryManager::object_luminocity(const CGameObject* game_object) co
 {
 	if (!smart_cast<CEntityAlive const*>(game_object)) //Alundaio
 		return (1.f);
+	// mp: luminocity comes from the renderer's per-object lighting; a headless worker (esp. -mp_norender) has
+	// none, which makes every entity invisible to AI. Treat everything as fully lit.
+	if (g_mp_headless) return (1.f);
 	float luminocity = const_cast<CGameObject*>(game_object)->ROS()->get_luminocity();
 	float power = log(luminocity > .001f ? luminocity : .001f) * current_state().m_luminocity_factor;
 	return (exp(power));

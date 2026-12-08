@@ -230,11 +230,13 @@ void CALifeSwitchManager::try_switch_offline(CSE_ALifeDynamicObject* I)
 // mp: nearest anchor, or the actor when no anchors are set (stock behaviour)
 float CALifeSwitchManager::dist_to_anchors(const Fvector& pos) const
 {
-	if (!g_mp_headless || m_anchors.empty())
+	if (!g_mp_headless || (m_anchors.empty() && m_avatars.empty()))
 		return graph().actor()->o_Position.distance_to(pos);
 	float best = flt_max;
 	for (const Fvector& a : m_anchors)
 		best = _min(best, a.distance_to(pos));
+	for (auto& kv : m_avatars)
+		best = _min(best, kv.second.pos.distance_to(pos));
 	return best;
 }
 
@@ -247,7 +249,7 @@ void CALifeSwitchManager::switch_object(CSE_ALifeDynamicObject* I)
 	}
 
 	// mp: with anchors the ghost actor is no longer at distance 0 from itself; never switch it offline once online
-	if (g_mp_headless && I->m_bOnline && graph().actor() && I->ID == graph().actor()->ID)
+	if (g_mp_headless && I->m_bOnline && ((graph().actor() && I->ID == graph().actor()->ID) || is_avatar(I->ID)))
 		return;
 
 	if (!synchronize_location(I))
