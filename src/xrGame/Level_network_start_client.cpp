@@ -53,7 +53,7 @@ bool CLevel::net_start_client1()
 
 bool CLevel::net_start_client2()
 {
-	if (psNET_direct_connect)
+	if (!MP_CLIENT_BUILD && psNET_direct_connect) // split client: never a local server
 	{
 		Server->create_direct_client();
 		//offline account creation
@@ -86,7 +86,7 @@ bool CLevel::net_start_client3()
 		LPCSTR level_ver = NULL;
 		LPCSTR download_url = NULL;
 
-		if (psNET_direct_connect) //single
+		if (!MP_CLIENT_BUILD && psNET_direct_connect) //single
 		{
 			shared_str const& server_options = Server->GetConnectOptions();
 			level_name = name().c_str(); //Server->level_name		(server_options).c_str();

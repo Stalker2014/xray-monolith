@@ -156,11 +156,13 @@
 #	include "PhysicsSkeletonObject.h"
 #	include "DestroyablePhysicsObject.h"
 
+#if !MP_CLIENT_BUILD
 #	include "game_sv_single.h"
 #	include "game_sv_deathmatch.h"
 #	include "game_sv_teamdeathmatch.h"
 #	include "game_sv_ArtefactHunt.h"
 #	include "game_sv_capture_the_artefact.h"
+#endif
 
 #	include "game_cl_single.h"
 #	include "game_cl_deathmatch.h"
@@ -204,6 +206,7 @@ void CObjectFactory::register_classes()
 	add<CHUDManager>(CLSID_HUDMANAGER, "hud_manager");
 	//Server Game type
 
+#if !MP_CLIENT_BUILD
 #ifndef NO_SINGLE
 	add<game_sv_Single>(CLSID_SV_GAME_SINGLE, "game_sv_single");
 #endif // #ifndef NO_SINGLE
@@ -213,6 +216,7 @@ void CObjectFactory::register_classes()
 	add<game_sv_ArtefactHunt>(CLSID_SV_GAME_ARTEFACTHUNT, "game_sv_artefact_hunt");
 	add<game_sv_CaptureTheArtefact>(CLSID_SV_GAME_CAPTURETHEARTEFACT, "game_sv_capture_the_artefact");
 #endif	//	BENCHMARK_BUILD
+#endif // !MP_CLIENT_BUILD
 	//Client Game type
 #ifndef NO_SINGLE
 	add<game_cl_Single>(CLSID_CL_GAME_SINGLE, "game_cl_single");

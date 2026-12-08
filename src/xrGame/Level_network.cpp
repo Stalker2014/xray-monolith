@@ -37,11 +37,13 @@ void CLevel::remove_objects()
 	int loop = 5;
 	while (loop)
 	{
+#if !MP_CLIENT_BUILD
 		if (OnServer())
 		{
 			R_ASSERT(Server);
 			Server->SLS_Clear();
 		}
+#endif
 
 		if (OnClient())
 			ClearAllObjects();
@@ -304,6 +306,7 @@ void CLevel::Send(NET_Packet& P, u32 dwFlags, u32 dwTimeout)
 		_clid.set(1);
 		Server->OnMessage(P, _clid);
 	}
+#if !MP_CLIENT_BUILD
 	else if (Server && game_configured && OnServer())
 	{
 #ifdef DEBUG
@@ -311,6 +314,7 @@ void CLevel::Send(NET_Packet& P, u32 dwFlags, u32 dwTimeout)
 #endif
 		Server->OnMessageSync(P, Game().local_svdpnid);
 	}
+#endif
 	else
 		IPureClient::Send(P, dwFlags, dwTimeout);
 

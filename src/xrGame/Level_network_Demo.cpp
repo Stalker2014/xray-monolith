@@ -237,6 +237,7 @@ void CLevel::SimulateServerUpdate()
 
 void CLevel::SpawnDemoSpectator()
 {
+#if !MP_CLIENT_BUILD
 	R_ASSERT(Server && Server->game);
 	m_current_spectator = NULL;
 	game_sv_mp* tmp_sv_game = smart_cast<game_sv_mp*>(Server->game);
@@ -256,6 +257,7 @@ void CLevel::SpawnDemoSpectator()
 	g_sv_Spawn(specentity);
 
 	F_entity_Destroy(specentity);
+#endif
 }
 
 void CLevel::SetDemoSpectator(CObject* spectator)

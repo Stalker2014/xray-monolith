@@ -2,13 +2,15 @@
 <Project ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ImportGroup Label="PropertySheets" />
   <PropertyGroup Label="UserMacros">
+    <!-- /p:MpBuild=Client|Server builds the split binaries into separate dirs (bin_dbg_client, intermediate\<cfg>-Client, ...); unset = combined build, unchanged -->
+    <MpSuffix Condition="'$(MpBuild)'!=''">-$(MpBuild)</MpSuffix>
     <xrBinRootDir>$(SolutionDir)..\_build\bin\</xrBinRootDir>
     <xrBinPlugRootDir>$(SolutionDir)..\_build\bin_plugs\</xrBinPlugRootDir>
     <xrLibRootDir>$(SolutionDir)..\_build\lib\</xrLibRootDir>
-    <xrBinDir>$(xrBinRootDir)$(Configuration)\</xrBinDir>
+    <xrBinDir>$(xrBinRootDir)$(Configuration)$(MpSuffix)\</xrBinDir>
     <xrBinPlugDir>$(xrBinPlugRootDir)$(Configuration)\</xrBinPlugDir>
-    <xrLibDir>$(xrLibRootDir)$(Configuration)\</xrLibDir>
-    <xrIntDir>$(SolutionDir)..\_build\intermediate\$(Configuration)\</xrIntDir>
+    <xrLibDir>$(xrLibRootDir)$(Configuration)$(MpSuffix)\</xrLibDir>
+    <xrIntDir>$(SolutionDir)..\_build\intermediate\$(Configuration)$(MpSuffix)\</xrIntDir>
     <xrSdkDir>$(SolutionDir)..\sdk\</xrSdkDir>
     <xrGameDir>$(SolutionDir)..\_build\_game\</xrGameDir>
     <xrGameBinDir>$(xrGameDir)bin\</xrGameBinDir>

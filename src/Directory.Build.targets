@@ -6,4 +6,25 @@
       <PreprocessorDefinitions>XRCORE_PROFILER;PROFILER_OPTICK=(1);%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
+  <!-- Split build: /p:MpBuild=Client (no server logic) or /p:MpBuild=Server. Unset = combined exe (MP_CLIENT_BUILD/MP_SERVER_BUILD default to 0 in xrCore/mp_build.h). -->
+  <PropertyGroup Condition="'$(MpBuild)'!=''">
+    <OutDir>$(OutDir.Replace('\bin_dbg\', '\bin_dbg_$(MpBuild.ToLower())\'))</OutDir>
+    <TargetName Condition="'$(ProjectName)'=='xrEngine' and '$(MpBuild)'=='Client'">AnomalyMP</TargetName>
+    <TargetName Condition="'$(ProjectName)'=='xrEngine' and '$(MpBuild)'=='Server'">AnomalyMP-Server</TargetName>
+    <TargetDir>$(OutDir)</TargetDir>
+    <TargetFileName>$(TargetName)$(TargetExt)</TargetFileName>
+    <TargetPath>$(OutDir)$(TargetFileName)</TargetPath>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(MpBuild)'=='Client'">
+    <ClCompile><PreprocessorDefinitions>MP_CLIENT_BUILD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+    <ResourceCompile><PreprocessorDefinitions>MP_CLIENT_BUILD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ResourceCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MpBuild)'=='Server'">
+    <ClCompile><PreprocessorDefinitions>MP_SERVER_BUILD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+    <ResourceCompile><PreprocessorDefinitions>MP_SERVER_BUILD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ResourceCompile>
+  </ItemDefinitionGroup>
+  <!-- sdk libs (ogg/theora/vorbis) are built once into the combined bin_dbg tree; they do not depend on the split defines -->
+  <ItemDefinitionGroup Condition="'$(MpBuild)'!=''">
+    <Link><AdditionalLibraryDirectories>$(xrGameDir)bin_dbg\$(Platform)\Release\;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories></Link>
+  </ItemDefinitionGroup>
 </Project>

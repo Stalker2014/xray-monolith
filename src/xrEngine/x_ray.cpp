@@ -1027,6 +1027,11 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 
 	if (strstr(GetCommandLine(), "-mp_worker")) g_mp_role = MP_ROLE_WORKER; // mp: host the remote transport (A-Life rewrites the server options, so the option string cannot carry it)
 	if (strstr(GetCommandLine(), "-mp_mirror")) g_mp_role = MP_ROLE_MIRROR; // mp: client-only replica, no xrServer/A-Life
+#if MP_CLIENT_BUILD
+	g_mp_role = MP_ROLE_MIRROR; // split client binary is always a mirror
+#elif MP_SERVER_BUILD
+	g_mp_role = MP_ROLE_WORKER; // split server binary is always a worker
+#endif
 
 	// Title window
     logoWindow = CreateDialog(GetModuleHandle(NULL), MAKEINTRESOURCE(IDD_STARTUP), 0, logDlgProc);

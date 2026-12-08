@@ -107,6 +107,9 @@ shared_str level_name(const shared_str& server_options);
 bool CLevel::net_start1()
 {
 	// Start client and server if need it
+#if MP_CLIENT_BUILD
+	g_allow_heap_min = false; // split client: no local server, ever
+#else
 	if (m_caServerOptions.size())
 	{
 		//		g_pGamePersistent->LoadTitle("st_server_starting");
@@ -147,11 +150,13 @@ bool CLevel::net_start1()
 	{
 		g_allow_heap_min = false;
 	}
+#endif
 	return true;
 }
 
 bool CLevel::net_start2()
 {
+#if !MP_CLIENT_BUILD
 	if (net_start_result_total && m_caServerOptions.size())
 	{
 		GameDescriptionData game_descr;
@@ -166,6 +171,7 @@ bool CLevel::net_start2()
 		if (!g_dedicated_server)
 			g_pGamePersistent->LoadTitle(true, map_data.m_name);
 	}
+#endif
 	return true;
 }
 

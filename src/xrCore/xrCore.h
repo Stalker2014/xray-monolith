@@ -52,6 +52,7 @@
 #endif
 
 # include "xrCore_platform.h"
+# include "mp_build.h"
 
 /*
 // stl-config
