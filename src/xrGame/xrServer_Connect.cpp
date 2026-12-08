@@ -90,6 +90,7 @@ xrServer::EConnect xrServer::Connect(shared_str& session_name, GameDescriptionDa
 		xr_strcpy(game_descr.map_name, game->level_name(session_name.c_str()).c_str());
 
 	if (strstr(*session_name, "/mpworker")) g_mp_role = MP_ROLE_WORKER;
+	if (NetUdp_Enabled()) NetUdp_SetSessionInfo(game_descr.map_name, game_descr.map_version); // mp: SESSION_INFO to UDP clients (docs/protocol.md 10.1)
 	return IPureServer::Connect(*session_name, game_descr);
 }
 

@@ -605,7 +605,7 @@ void CAI_Stalker::Die(CObject* who)
 {
 	movement().on_death();
 
-	notify_on_wounded_or_killed(who);
+	if (!MP_MIRROR()) notify_on_wounded_or_killed(who); // mp: agent/corpse managers are worker state
 
 	SelectAnimation(XFORM().k, movement().detail().direction(), movement().speed());
 
@@ -933,6 +933,7 @@ void CAI_Stalker::net_Import(NET_Packet& P)
 	//	fEntityHealth = health;
 
 	P.r_u32(N.dwTimeStamp);
+	if (MP_MIRROR()) N.dwTimeStamp = Level().timeServer(); // mp: arrival time, see g_mp_interp_delay
 	P.r_u8(flags);
 	P.r_vec3(N.p_pos);
 	P.r_float /*r_angle8*/(N.o_model);
@@ -1027,6 +1028,8 @@ void CAI_Stalker::destroy_anim_mov_ctrl()
 std::atomic<u32> g_prof_stalker_updates = 0;
 #endif
 
+int g_mp_anim_fix = 1; // mp: mirror derives stalker legs animation state from interpolated speed (0 = stock, for before/after)
+
 void CAI_Stalker::UpdateCL()
 {
 #if XRCORE_PROFILER == PROFILER_OPTICK
@@ -1034,7 +1037,29 @@ void CAI_Stalker::UpdateCL()
 #endif
 	if (MP_MIRROR())
 	{
-		// mp: replica. No object handler/sight/steps; CCustomMonster::UpdateCL interpolates NET and sets XFORM
+		// mp: replica. No object handler/sight/steps; CCustomMonster::UpdateCL interpolates NET and sets XFORM.
+		// The movement manager is never run here, so its movement type / mental state (which pick the legs animation) stay
+		// at their spawn defaults: derive them from the speed of the interpolated position instead.
+		struct mp_anim_t { Fvector pos; u32 t; float speed; };
+		static xr_map<u16, mp_anim_t> s_anim;
+		mp_anim_t& an = s_anim[ID()];
+		Fvector vel = {0, 0, 0};
+		if (g_mp_anim_fix && an.t && g_Alive())
+		{
+			const float dt = float(Device.dwTimeGlobal - an.t) / 1000.f;
+			if (dt > 0.001f)
+			{
+				vel.set(NET_Last.p_pos.x - an.pos.x, 0.f, NET_Last.p_pos.z - an.pos.z);
+				vel.div(dt);
+				an.speed = an.speed * 0.85f + vel.magnitude() * 0.15f; // smooth: per-frame deltas jitter
+			}
+			movement().mp_force_state(eBodyStateStand, eMentalStateFree, an.speed > 3.2f ? eMovementTypeRun : an.speed > 0.4f ? eMovementTypeWalk : eMovementTypeStand);
+			movement().m_body.current.yaw = movement().m_body.target.yaw = NET_Last.o_model;
+			movement().m_head.current.yaw = movement().m_head.target.yaw = NET_Last.o_model;
+		}
+		an.pos = NET_Last.p_pos;
+		an.t = Device.dwTimeGlobal;
+		const float vel_heading = vel.magnitude() > 0.4f ? atan2f(vel.x, vel.z) : 0.f;
 		inherited::UpdateCL();
 		m_pPhysics_support->in_UpdateCL();
 		static xr_map<u16, u32> s_last_log; // ponytail: verification log, once a second per replica
@@ -1042,8 +1067,9 @@ void CAI_Stalker::UpdateCL()
 		if (Device.dwTimeGlobal - t >= 1000)
 		{
 			t = Device.dwTimeGlobal;
-			Msg("[mp] cl stalker id=%u %s pos=(%.2f,%.2f,%.2f) health=%.2f alive=%d net_queue=%u ts=%u nt=%u", ID(), cName().c_str(),
-			    Position().x, Position().y, Position().z, GetfHealth(), g_Alive() ? 1 : 0, (u32)NET.size(), Level().timeServer(), NET.empty() ? 0u : NET.back().dwTimeStamp);
+			Msg("[mp] cl stalker id=%u %s pos=(%.2f,%.2f,%.2f) health=%.2f alive=%d net_queue=%u ts=%u nt=%u body_yaw=%.2f vel_heading=%.2f speed=%.2f mtype=%d mental=%d legs_dir=%d", ID(), cName().c_str(),
+			    Position().x, Position().y, Position().z, GetfHealth(), g_Alive() ? 1 : 0, (u32)NET.size(), Level().timeServer(), NET.empty() ? 0u : NET.back().dwTimeStamp,
+			    NET_Last.o_model, vel_heading, an.speed, (int)movement().movement_type(), (int)movement().mental_state(), (int)animation().legs_direction_dbg());
 		}
 		return;
 	}
@@ -1158,7 +1184,7 @@ void CAI_Stalker::shedule_Update(u32 DT)
 	if (MP_MIRROR())
 	{
 		// mp: replica. No vision/memory/agent/Lua/Think: only the NET queue shrink and the non-AI base updates
-		u32 dwTimeCL = Level().timeServer() - NET_Latency;
+		u32 dwTimeCL = Level().timeServer() - MP_NET_DELAY(NET_Latency);
 		while ((NET.size() > 2) && (NET[1].dwTimeStamp < dwTimeCL)) NET.pop_front();
 		inherited::inherited::shedule_Update(DT);
 		return;
@@ -1178,7 +1204,7 @@ void CAI_Stalker::shedule_Update(u32 DT)
 			//		Msg				("[%6d][SH][%s]",Device.dwTimeGlobal,*cName());
 			// Queue shrink
 			VERIFY(_valid(Position()));
-			u32 dwTimeCL = Level().timeServer() - NET_Latency;
+			u32 dwTimeCL = Level().timeServer() - MP_NET_DELAY(NET_Latency);
 			VERIFY(!NET.empty());
 			while ((NET.size() > 2) && (NET[1].dwTimeStamp < dwTimeCL)) NET.pop_front();
 

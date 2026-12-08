@@ -315,6 +315,7 @@ void CActor::net_Import_Base(NET_Packet& P)
 	if (OnClient())SetfHealth(health);
 	//------------------------------------------------
 	P.r_u32(N.dwTimeStamp);
+	if (MP_MIRROR()) N.dwTimeStamp = Level().timeServer(); // mp: arrival time, see g_mp_interp_delay
 	//---------------------------------------------
 
 	//---------------------------------------------
@@ -2032,3 +2033,61 @@ void CActor::On_B_NotCurrentEntity()
 #endif // #ifndef MASTER_GOLD
 	inventory().Items_SetCurrentEntityHud(false);
 };
+
+
+// mp: a remote player avatar on a mirror. The server only exports position/yaw/state (no physics bones in the single game
+// type), so play the snapshots back like the replicated NPCs: arrival-stamped, fixed delay, capped extrapolation.
+// ponytail: walk animation is inferred from the interpolated speed (the avatar has no input state on the worker).
+void CActor::mp_puppet_update(u32 DT)
+{
+	if (NET.empty() || !getEnabled() || !Ready() || !g_Alive())
+	{
+		inherited::shedule_Update(DT);
+		return;
+	}
+	const u32 t = Level().timeServer() - g_mp_interp_delay;
+	while (NET.size() > 2 && NET[1].dwTimeStamp < t) NET.pop_front();
+	net_update& B = NET.back();
+	if (NET.size() >= 2 && t <= B.dwTimeStamp)
+	{
+		net_update& A = NET[0];
+		const u32 d2 = B.dwTimeStamp - A.dwTimeStamp;
+		NET_Last = B; // net_update::lerp is a stub for actors
+		NET_Last.p_pos.lerp(A.p_pos, B.p_pos, t <= A.dwTimeStamp ? 0.f : (d2 ? float(t - A.dwTimeStamp) / float(d2) : 1.f));
+	}
+	else
+	{
+		NET_Last = B;
+		if (NET.size() >= 2)
+		{
+			net_update& A = NET[NET.size() - 2];
+			const u32 span = B.dwTimeStamp - A.dwTimeStamp;
+			if (span && t > B.dwTimeStamp)
+				NET_Last.p_pos.mad(B.p_pos, Fvector().sub(B.p_pos, A.p_pos), float(_min(t - B.dwTimeStamp, g_mp_extrap_cap)) / float(span));
+		}
+	}
+	static xr_map<u16, Fvector> s_prev; // last played position per avatar, for speed and heading
+	Fvector& prev = s_prev[ID()];
+	Fvector d = {NET_Last.p_pos.x - prev.x, 0.f, NET_Last.p_pos.z - prev.z};
+	const float dt = _max(float(DT) / 1000.f, 0.001f), speed = prev.magnitude() > 0.f ? d.magnitude() / dt : 0.f;
+	if (speed > 0.5f) r_model_yaw = atan2f(d.x, d.z);
+	prev = NET_Last.p_pos;
+	mstate_real = mstate_wishful = speed > 6.f ? (mcFwd | mcAccel) : speed > 0.5f ? mcFwd : 0;
+	Fmatrix M;
+	M.rotateY(r_model_yaw);
+	M.c = NET_Last.p_pos;
+	XFORM().set(M);
+	if (character_physics_support()->movement()->CharacterExist())
+	{
+		character_physics_support()->movement()->SetPosition(NET_Last.p_pos);
+		character_physics_support()->movement()->SetVelocity(0.f, 0.f, 0.f);
+	}
+	g_SetAnimation(mstate_real);
+	static xr_map<u16, u32> s_log_t; // ponytail: verification log, once a second per avatar replica
+	if (Device.dwTimeGlobal - s_log_t[ID()] >= 1000)
+	{
+		s_log_t[ID()] = Device.dwTimeGlobal;
+		Msg("[mp] cl avatar id=%u pos=(%.2f,%.2f,%.2f) speed=%.1f yaw=%.2f net_queue=%u delay=%u newest_age=%u", ID(), NET_Last.p_pos.x, NET_Last.p_pos.y, NET_Last.p_pos.z, speed, r_model_yaw, (u32)NET.size(), g_mp_interp_delay, Level().timeServer() - NET.back().dwTimeStamp);
+	}
+	inherited::shedule_Update(DT);
+}

@@ -1043,8 +1043,17 @@ void CLevel::OnFrame()
 		}
 		for (u32 i = 0; !have && i < Objects.o_count(); ++i)
 			if (CAI_Stalker* st = smart_cast<CAI_Stalker*>(Objects.o_get_by_iterator(i))) { at = st->Position(); have = TRUE; }
-		Fvector pos = at, dir = {0, -0.3f, 1.f}, nrm = {0, 1.f, 0};
-		pos.z -= 6.f; pos.y += 3.f; dir.normalize();
+		extern Fvector g_mp_cam; // dx, dy, dz of the camera from the followed avatar, and dir.y (g_mp_cam is set by mp_cam)
+		extern float g_mp_cam_dir_y;
+		Fvector pos = at, dir = {0, g_mp_cam_dir_y, 1.f}, nrm = {0, 1.f, 0};
+		pos.add(g_mp_cam); dir.normalize();
+		extern int g_mp_follow; // mp_follow <object id>: look at that object from the mp_cam offset instead of at the avatar
+		if (g_mp_follow)
+			if (CObject* fo = Objects.net_Find(u16(g_mp_follow)))
+			{
+				pos = fo->Position(); pos.add(g_mp_cam);
+				dir.sub(Fvector(fo->Position()).add(Fvector().set(0, 1.0f, 0)), pos); dir.normalize();
+			}
 		Cameras().Update(pos, dir, nrm, 70.f, 1.f, 400.f, CCameraBase::flPositionRigid | CCameraBase::flDirectionRigid);
 		// mp: no Lua weather manager on a mirror, so the environment has no weather cycle (uniform fog colour). Pick one.
 		if (g_pGamePersistent && !g_pGamePersistent->Environment().GetWeather().size() && !g_pGamePersistent->Environment().WeatherCycles.empty())

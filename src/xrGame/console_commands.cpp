@@ -31,6 +31,7 @@
 #include "autosave_manager.h"
 #include "ai_space.h"
 #include "ai/monsters/BaseMonster/base_monster.h"
+#include "inventory_item.h"
 #include "date_time.h"
 #include "mt_config.h"
 #include "ui/UIOptConCom.h"
@@ -587,8 +588,9 @@ public:
 
 
 // mp: replicator radius (worker) and mp_connect <ip[:port]> (mirror client)
-extern float g_mp_rep_radius;
+extern float g_mp_rep_radius, g_mp_avatar_radius, g_mp_item_radius;
 extern int g_mp_rep_hz;
+extern int g_mp_anim_fix;
 class CCC_MpConnect : public IConsole_Command
 {
 public:
@@ -712,7 +714,8 @@ bool mp_avatar_move(u32 pid, Fvector v, Fvector* out)
 	auto it = sim->m_avatars.find(pid);
 	if (it == sim->m_avatars.end()) return false;
 	CSE_ALifeDynamicObject* obj = ai().alife().objects().object(it->second.id, true);
-	u32 lvid = ai().level_graph().vertex(u32(-1), v);
+	// current node as the search start: with u32(-1) every move takes the full-level linear search (4-12 ms each, ~150 ms/tick with 20 clients)
+	u32 lvid = ai().level_graph().vertex(obj ? obj->m_tNodeID : u32(-1), v);
 	v.y = ai().level_graph().vertex_plane_y(lvid, v.x, v.z) + 0.2f;
 	it->second.pos = v;
 	if (obj)
@@ -797,6 +800,80 @@ public:
 		if (sscanf(args, "%f %f %f", &v.x, &v.y, &v.z) != 3) { Log("!usage: x y z"); return; }
 		if (m_mode == 0) { Msg("[mp] cl move request %.1f,%.1f,%.1f", v.x, v.y, v.z); mp_send_move(v); }
 		else { g_mp_goal = v; g_mp_goal_set = TRUE; Msg("[mp] cl goto %.1f,%.1f,%.1f", v.x, v.y, v.z); }
+	}
+};
+
+
+// mp (worker): mp_kill <entity id> kills an online creature; mp_release <entity id> removes any entity (A-Life release). Test hooks
+// for the replicated death/destroy paths.
+class CCC_MpEntityOp : public IConsole_Command
+{
+	int m_mode; // 0 kill, 1 release
+public:
+	CCC_MpEntityOp(LPCSTR N, int mode) : IConsole_Command(N), m_mode(mode) {}
+	virtual void Execute(LPCSTR args)
+	{
+		u32 id = 0;
+		if (!MP_WORKER() || !ai().get_alife() || sscanf(args, "%u", &id) != 1) { Log("!usage (worker only): <entity id>"); return; }
+		if (m_mode == 0)
+		{
+			CEntityAlive* ea = smart_cast<CEntityAlive*>(Level().Objects.net_Find(u16(id)));
+			if (!ea) { Log("!mp_kill: not an online creature"); return; }
+			ea->KillEntity(ea->ID());
+			Msg("[mp] kill id=%u %s", id, ea->cName().c_str());
+		}
+		else
+		{
+			CSE_Abstract* e = Level().Server->ID_to_entity(u16(id));
+			CSE_ALifeDynamicObject* d = e ? smart_cast<CSE_ALifeDynamicObject*>(e) : nullptr;
+			if (!d) { Log("!mp_release: unknown entity"); return; }
+			const_cast<CALifeSimulator*>(ai().get_alife())->release(d, true);
+			Msg("[mp] release id=%u", id);
+		}
+	}
+};
+
+int g_mp_follow = 0;
+// mp: mirror camera offset from the followed avatar: mp_cam dx dy dz [dir_y]
+Fvector g_mp_cam = {0.f, 3.f, -6.f};
+float g_mp_cam_dir_y = -0.3f;
+class CCC_MpCam : public IConsole_Command
+{
+public:
+	CCC_MpCam(LPCSTR N) : IConsole_Command(N) {}
+	virtual void Execute(LPCSTR args)
+	{
+		Fvector v;
+		float dy = g_mp_cam_dir_y;
+		if (sscanf(args, "%f %f %f %f", &v.x, &v.y, &v.z, &dy) < 3) { Log("!usage: mp_cam dx dy dz [dir_y]"); return; }
+		g_mp_cam = v;
+		g_mp_cam_dir_y = dy;
+	}
+};
+
+// mp: mirror self-check report: per section, UPDATE records whose net_Import consumed exactly the record vs mismatching ones,
+// plus the live object count by kind (leak check: it must return to the baseline after destroys)
+extern xr_map<shared_str, std::pair<u32, u32>> g_mp_netstat;
+class CCC_MpNetStat : public IConsole_Command
+{
+public:
+	CCC_MpNetStat(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = true; }
+	virtual void Execute(LPCSTR)
+	{
+		for (auto& kv : g_mp_netstat)
+			Msg("[mp] netstat %s ok=%u mismatch=%u", kv.first.c_str(), kv.second.first, kv.second.second);
+		u32 n = 0, st = 0, mo = 0, it = 0, ac = 0, other = 0;
+		for (u32 i = 0, c = Level().Objects.o_count(); i < c; i++)
+		{
+			CObject* o = Level().Objects.o_get_by_iterator(i);
+			n++;
+			if (smart_cast<CAI_Stalker*>(o)) st++;
+			else if (smart_cast<CBaseMonster*>(o)) mo++;
+			else if (smart_cast<CActor*>(o)) ac++;
+			else if (smart_cast<CInventoryItem*>(o)) it++;
+			else other++;
+		}
+		Msg("[mp] objs=%u stalkers=%u monsters=%u actors=%u items=%u other=%u", n, st, mo, ac, it, other);
 	}
 };
 
@@ -2832,6 +2909,14 @@ void CCC_RegisterCommands()
 	CMD1(CCC_MpConnect, "mp_connect");
 	CMD4(CCC_Float, "mp_rep_radius", &g_mp_rep_radius, 20.f, 1000.f);
 	CMD4(CCC_Integer, "mp_rep_hz", &g_mp_rep_hz, 1, 30);
+	CMD4(CCC_Integer, "mp_anim_fix", &g_mp_anim_fix, 0, 1);
+	CMD4(CCC_Float, "mp_avatar_radius", &g_mp_avatar_radius, 20.f, 1000.f);
+	CMD4(CCC_Float, "mp_item_radius", &g_mp_item_radius, 10.f, 500.f);
+	CMD1(CCC_MpNetStat, "mp_netstat");
+	CMD1(CCC_MpCam, "mp_cam");
+	CMD4(CCC_Integer, "mp_follow", &g_mp_follow, 0, 65535);
+	CMD2(CCC_MpEntityOp, "mp_kill", 0);
+	CMD2(CCC_MpEntityOp, "mp_release", 1);
 	CMD2(CCC_MpPlayer, "mp_player_add", 0);
 	CMD2(CCC_MpPlayer, "mp_player_move", 1);
 	CMD2(CCC_MpPlayer, "mp_player_remove", 2);

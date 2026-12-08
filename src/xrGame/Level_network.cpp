@@ -525,11 +525,22 @@ void CLevel::OnConnectResult(NET_Packet* P)
 	if (result && MP_MIRROR())
 	{
 		// mp: level to load from the worker (see xrServer::SendConnectResult)
-		string512 opts;
-		P->r_u8();
-		P->r_stringZ_s(opts);
-		P->r_stringZ_s(m_game_description.map_name);
-		P->r_stringZ_s(m_game_description.map_version);
+		if (NetUdp_Enabled())
+		{
+			// UDP: level arrives as SESSION_INFO on the system channel (docs/protocol.md 10.1)
+			std::string lv, ver;
+			if (!NetUdp_GetSessionInfo(lv, ver, 2000)) Msg("! [mp] mirror: no SESSION_INFO from server");
+			xr_strcpy(m_game_description.map_name, lv.c_str());
+			xr_strcpy(m_game_description.map_version, ver.c_str());
+		}
+		else // DirectPlay mirror: strings appended to the connect result
+		{
+			string512 opts;
+			P->r_u8();
+			P->r_stringZ_s(opts);
+			P->r_stringZ_s(m_game_description.map_name);
+			P->r_stringZ_s(m_game_description.map_version);
+		}
 		m_game_description.download_url[0] = 0;
 		Msg("[mp] mirror: server level %s ver %s", m_game_description.map_name, m_game_description.map_version);
 		return;

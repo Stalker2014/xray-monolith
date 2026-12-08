@@ -138,7 +138,7 @@ void CFlashlight::UpdateCL()
 
 	Fvector dir = dep.m_FireParticlesXForm.k;
 
-	if (Actor()->cam_freelook != eflDisabled)
+	if (Actor() && Actor()->cam_freelook != eflDisabled)
 	{
 		dir.setHP(-angle_normalize_signed(Actor()->old_torso_yaw), dir.getP() > 0.f ? dir.getP() * .6f : dir.getP() * .8f);
 		dir.lerp(dep.m_FireParticlesXForm.k, dir, Actor()->freelook_cam_control);

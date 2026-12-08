@@ -1086,7 +1086,7 @@ u8 CWeaponMagazinedWGrenade::GetCurrentHudOffsetIdx()
 
 	if (m_bHandleCustomHudOffset)
 		return 8;
-	else if (Actor()->is_safemode())
+	else if (Actor() && Actor()->is_safemode())
 		return 4;
 	else if (!IsZoomed())
 		return 0;

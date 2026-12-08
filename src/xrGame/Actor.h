@@ -645,6 +645,7 @@ protected:
 	void CalculateInterpolationParams();
 	//---------------------------------------------
 	virtual void make_Interpolation();
+	void mp_puppet_update(u32 DT); // mp: mirror replica of a remote player avatar (snapshot interpolation, no physics sync)
 #ifdef DEBUG
     //---------------------------------------------
     virtual void			OnRender_Network();

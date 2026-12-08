@@ -1149,7 +1149,7 @@ bool CInventory::Eat(PIItem pIItem)
 				return false;
 		}
 	*/
-	if (Actor()->m_inventory == this)
+	if (Actor() && Actor()->m_inventory == this) // mp: no local actor on a mirror
 	{
 		if (IsGameTypeSingle())
 			Actor()->callback(GameObject::eUseObject)((smart_cast<CGameObject*>(pIItem))->lua_game_object());

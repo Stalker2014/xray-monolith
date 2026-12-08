@@ -387,6 +387,7 @@ u32 CObjectList::net_Export(NET_Packet* _Packet, u32 start, u32 max_object_size)
 }
 
 int g_Dump_Import_Obj = 0;
+xr_map<shared_str, std::pair<u32, u32>> g_mp_netstat; // mp: per section {records read exactly, records with a size mismatch}
 
 void CObjectList::net_Import(NET_Packet* Packet)
 {
@@ -405,9 +406,11 @@ void CObjectList::net_Import(NET_Packet* Packet)
 
 			P->net_Import(*Packet);
 
-			if (MP_MIRROR()) // mp: per-class round-trip check of UPDATE_Write vs net_Import, then resync to the record end
+			if (MP_MIRROR()) // mp: per-class round-trip check of UPDATE_Write vs net_Import (mp_netstat), then resync to the record end
 			{
 				const u32 used = Packet->r_tell() - rsize;
+				auto& st = g_mp_netstat[P->cNameSect()];
+				++(used == size ? st.first : st.second);
 				if (used != size)
 				{
 					static xr_set<shared_str> s_reported;

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../../../xrCore/mp_systime.h"
 #include "base_monster.h"
 
 #include "../../../ai_object_location.h"
@@ -70,6 +71,7 @@ void CBaseMonster::net_Import(NET_Packet& P)
 	SetfHealth(health);
 
 	P.r_u32(N.dwTimeStamp);
+	if (MP_MIRROR()) N.dwTimeStamp = Level().timeServer(); // mp: arrival time, see g_mp_interp_delay
 	P.r_u8(flags);
 	P.r_vec3(N.p_pos);
 	P.r_float /*r_angle8*/(N.o_model);

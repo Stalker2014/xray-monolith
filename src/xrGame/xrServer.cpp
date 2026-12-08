@@ -43,6 +43,8 @@ xrClientData::xrClientData() :
 	mp_req.set(0, 0, 0);
 	mp_move_t = 0;
 	mp_log_t = 0;
+	mp_avatar_eid = 0xffff;
+	mp_tick = 0;
 	Clear();
 }
 
@@ -283,7 +285,7 @@ void xrServer::Update()
 	}
 
 
-	SendUpdatesToAll();
+	{ mp_scope _mp(MP_SEND); SendUpdatesToAll(); }
 	if (MP_WORKER()) mp_Replicate();
 
 
@@ -516,7 +518,7 @@ u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadc
 	switch (type)
 	{
 	case M_MP_MOVE:
-		if (CL && CL->mp_remote)
+		if (CL && CL->mp_remote && P.r_elapsed() >= sizeof(Fvector)) // short packet from a remote: ignore, r_vec3 would assert
 		{
 			Fvector v;
 			P.r_vec3(v);

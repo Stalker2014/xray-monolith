@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "pch_script.h"
+#include "../xrCore/mp_systime.h"
 #include "ai_debug.h"
 #include "CustomMonster.h"
 #include "ai_space.h"
@@ -305,6 +306,7 @@ void CCustomMonster::net_Import(NET_Packet& P)
 	SetfHealth(health);
 
 	P.r_u32(N.dwTimeStamp);
+	if (MP_MIRROR()) N.dwTimeStamp = Level().timeServer(); // mp: arrival time, see g_mp_interp_delay
 	P.r_u8(flags);
 	P.r_vec3(N.p_pos);
 	P.r_float /*r_angle8*/(N.o_model);
@@ -331,7 +333,7 @@ void CCustomMonster::shedule_Update(u32 DT)
 	VERIFY(!g_Alive() || processing_enabled());
 	// Queue shrink
 	VERIFY(_valid(Position()));
-	u32 dwTimeCL = Level().timeServer() - NET_Latency;
+	u32 dwTimeCL = Level().timeServer() - MP_NET_DELAY(NET_Latency);
 	VERIFY(!NET.empty());
 	while ((NET.size() > 2) && (NET[1].dwTimeStamp < dwTimeCL)) NET.pop_front();
 
@@ -488,12 +490,23 @@ void CCustomMonster::UpdateCL()
 			m_dwCurrentTime = Device.dwTimeGlobal;
 
 			// distinguish interpolation/extrapolation
-			u32 dwTime = Level().timeServer() - NET_Latency;
+			u32 dwTime = Level().timeServer() - MP_NET_DELAY(NET_Latency);
 			net_update& N = NET.back();
 			if ((dwTime > N.dwTimeStamp) || (NET.size() < 2))
 			{
 				// BAD.	extrapolation
 				NET_Last = N;
+				if (MP_MIRROR() && NET.size() >= 2 && dwTime > N.dwTimeStamp)
+				{
+					// mp: dead-reckon from the last two snapshots, capped so a stalled stream freezes instead of drifting away
+					net_update& Pv = NET[NET.size() - 2];
+					const u32 span = N.dwTimeStamp - Pv.dwTimeStamp;
+					if (span)
+					{
+						const float t = float(_min(dwTime - N.dwTimeStamp, g_mp_extrap_cap)) / float(span);
+						NET_Last.p_pos.mad(N.p_pos, Fvector().sub(N.p_pos, Pv.p_pos), t);
+					}
+				}
 			}
 			else
 			{

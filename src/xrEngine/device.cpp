@@ -454,7 +454,7 @@ void CRenderDevice::on_idle()
 		LARGE_INTEGER now;
 		QueryPerformanceCounter(&now);
 		static xr_vector<float> s_sys_ms[MP_SYS_COUNT];
-		static const char* const s_sys_name[MP_SYS_COUNT] = {"alife", "lua", "phys", "sched", "objects", "render"};
+		static const char* const s_sys_name[MP_SYS_COUNT] = {"alife", "lua", "phys", "sched", "objects", "render", "rep", "send"};
 		if (s_frame_start.QuadPart)
 		{
 			s_work_ms.push_back(float(now.QuadPart - s_frame_start.QuadPart) * 1000.0f / s_freq.QuadPart);
