@@ -15,15 +15,19 @@
 #include "alife_graph_registry.h"
 #include "alife_object_registry.h"
 #include "Actor.h"
+#include "ActorCondition.h"
 #include "entity_alive.h"
 #include "Hit.h"
 #include "ai/stalker/ai_stalker.h"
 #include "ai/monsters/basemonster/base_monster.h"
+#include "ai/monsters/control_animation_base.h"
+#include "stalker_movement_manager_smart_cover.h"
 #include "../xrCDB/xr_area.h"
 #include "../xrEngine/GameMtlLib.h"
 
 float g_mp_rep_radius = 200.f;
 int g_mp_rep_hz = 10;
+int g_mp_spawn_per_tick = 24; // spawns sent to one client per replication tick: a join (hundreds of NPCs at once) cost the worker 100+ ms in one tick
 float g_mp_max_speed = 10.f; // m/s, server-side clamp on avatar movement (xz)
 float g_mp_teleport_limit = 50.f; // m, a request further than this from the avatar is rejected outright
 
@@ -32,7 +36,7 @@ float g_mp_fire_origin_slack = 4.f; // m, a shot origin further than this from t
 float g_mp_fire_range_cap = 500.f;
 int g_mp_fire_log = 0; // 1: log every shot that does not hit an avatar or NPC (what stopped it) // m, upper bound whatever the weapon table says
 static xr_set<u16> s_mp_dead_avatars; // entity ids of avatars that are dead (replicated to the others as GE_DIE)
-static struct mp_combat_stats_t { u32 fired, rate, bad, hit_npc, hit_av, hit_world, miss, kills_npc, kills_av, respawns, t; } s_cs;
+static struct mp_combat_stats_t { u32 fired, rate, bad, hit_npc, hit_av, hit_by_npc, hit_world, miss, kills_npc, kills_av, respawns, t; } s_cs;
 
 bool mp_avatar_add(u32 pid, Fvector v, Fvector* out);
 bool mp_avatar_move(u32 pid, Fvector v, Fvector* out);
@@ -111,6 +115,25 @@ static void mp_refresh(CSE_Abstract* E)
 		if (CObject* o = Level().Objects.net_Find(E->ID)) E->o_Position = o->Position();
 }
 
+// mp: animation-driving inputs of the worker's live AI object, appended to the entity record (read at the end of
+// CAI_Stalker/CBaseMonster::net_Import). The mirror runs the engine's own animation code from them.
+static void mp_write_anim_inputs(NET_Packet& P, CSE_Abstract* E)
+{
+	if (smart_cast<CSE_ALifeHumanStalker*>(E))
+	{
+		CAI_Stalker* s = smart_cast<CAI_Stalker*>(Level().Objects.net_Find(E->ID));
+		P.w_u8(s ? (u8)s->movement().body_state() : 0);
+		P.w_u8(s ? (u8)s->movement().mental_state() : 0);
+		P.w_u8(s ? (u8)s->movement().movement_type() : 0);
+	}
+	else if (smart_cast<CSE_ALifeMonsterBase*>(E) || smart_cast<CSE_ALifeMonsterZombie*>(E))
+	{
+		CBaseMonster* m = smart_cast<CBaseMonster*>(Level().Objects.net_Find(E->ID));
+		P.w_u8(m ? (u8)m->anim().m_tAction : 0);
+		P.w_u8(m ? m->mp_attack_seq : 0);
+	}
+}
+
 static void mp_send_die(xrServer* S, xrClientData* CL, u16 id)
 {
 	NET_Packet P;
@@ -135,7 +158,7 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 			if (const int cls = mp_classify_base(kv.second)) s_mp_cands.push_back(std::make_pair(kv.second, cls));
 	}
 	const Fvector c = CL->mp_pos;
-	const bool slow_tick = (CL->mp_tick++ % u32(_max(1, g_mp_item_every))) == 0;
+	const bool slow_tick = ((CL->mp_tick++ + CL->ID.value()) % u32(_max(1, g_mp_item_every))) == 0; // staggered per client: not every client pays the item pass in the same tick
 
 	// 1. destroy: gone from the world, no longer replicable (e.g. an item picked up) or out of range (with hysteresis).
 	// A creature that died stays known as a corpse (it got GE_DIE below) until it is removed or leaves range.
@@ -157,6 +180,7 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 	}
 
 	// 2. spawn new entities in range. Living creatures only: a corpse is only replicated to clients that watched it die.
+	int spawned = 0;
 	for (const auto& cd : s_mp_cands)
 	{
 		CSE_Abstract* E = cd.first;
@@ -164,6 +188,7 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 		if (E->ID == CL->mp_avatar_eid || CL->mp_known.find(E->ID) != CL->mp_known.end()) continue;
 		if (cls != MPC_ITEM && mp_is_dead(E)) continue;
 		if (E->o_Position.distance_to(c) > mp_class_radius(cls)) continue;
+		if (spawned++ >= g_mp_spawn_per_tick) break; // the rest follows next tick (it is not in mp_known yet)
 
 		mp_refresh(E);
 		Flags16 save = E->s_flags;
@@ -171,6 +196,7 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 		NET_Packet P;
 		E->Spawn_Write(P, FALSE); // FALSE: strips LOCAL/ASPLAYER, so the client creates a Remote() object
 		E->UPDATE_Write(P);
+		mp_write_anim_inputs(P, E);
 		E->s_flags = save;
 		SendTo(CL->ID, P, net_flags(TRUE, TRUE));
 		CL->mp_known[E->ID] = E;
@@ -202,6 +228,7 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 		P.w_u16(E->ID);
 		P.w_chunk_open8(pos);
 		E->UPDATE_Write(P);
+		mp_write_anim_inputs(P, E);
 		u32 size = u32(P.w_tell() - pos) - sizeof(u8);
 		P.w_chunk_close8(pos);
 		if (size > 255) Msg("! [mp] update for %s is %u bytes (> 255 record limit)", E->name_replace(), size);
@@ -266,6 +293,20 @@ static void mp_send_fx(xrServer* S, xrClientData* shooter, xr_vector<xrClientDat
 			S->SendTo(C->ID, P, net_flags(FALSE, TRUE));
 }
 
+// Avatar damage, shared by player fire and the NPC sync below: reduces mp_health and kills at 0 (dead set, respawn timer).
+static void mp_damage_avatar(xrClientData* victim, float dmg, u32 now, const char* by)
+{
+	const float before = victim->mp_health;
+	victim->mp_health -= dmg;
+	if (victim->mp_health > 0.f) return;
+	victim->mp_health = 0.f;
+	victim->mp_dead_av = TRUE;
+	victim->mp_death_t = now;
+	s_mp_dead_avatars.insert(victim->mp_avatar_eid);
+	s_cs.kills_av++;
+	Msg("[mp] avatar 0x%08x KILLED by %s (health %.1f -> 0, respawn in %.0f s)", victim->ID.value(), by, before, g_mp_respawn_s);
+}
+
 void xrServer::mp_ProcessFire(xrClientData* X, const xrClientData::mp_fire_t& f, xr_vector<xrClientData*>& cls, u32 now)
 {
 	float dmg, rpm, range;
@@ -324,19 +365,12 @@ void xrServer::mp_ProcessFire(xrClientData* X, const xrClientData::mp_fire_t& f,
 	if (victim && tv < tw)
 	{
 		const float before = victim->mp_health;
-		victim->mp_health -= dmg;
 		s_cs.hit_av++;
 		Fvector end = {f.o.x + d.x * tv, f.o.y + d.y * tv, f.o.z + d.z * tv};
-		Msg("[mp] hit avatar 0x%08x by 0x%08x %s dmg=%.0f health %.0f -> %.0f t=%.1f", victim->ID.value(), X->ID.value(), f.sect, dmg, before, _max(victim->mp_health, 0.f), tv);
-		if (victim->mp_health <= 0.f)
-		{
-			victim->mp_health = 0.f;
-			victim->mp_dead_av = TRUE;
-			victim->mp_death_t = now;
-			s_mp_dead_avatars.insert(victim->mp_avatar_eid);
-			s_cs.kills_av++;
-			Msg("[mp] avatar 0x%08x KILLED by 0x%08x (respawn in %.0f s)", victim->ID.value(), X->ID.value(), g_mp_respawn_s);
-		}
+		Msg("[mp] hit avatar 0x%08x by 0x%08x %s dmg=%.0f health %.0f -> %.0f t=%.1f", victim->ID.value(), X->ID.value(), f.sect, dmg, before, _max(before - dmg, 0.f), tv);
+		char by[16];
+		xr_sprintf(by, "0x%08x", X->ID.value());
+		mp_damage_avatar(victim, dmg, now, by);
 		mp_send_fx(this, X, cls, f.o, end, 3, victim->mp_avatar_eid, dmg);
 		return;
 	}
@@ -432,10 +466,8 @@ void xrServer::mp_UpdateAvatars()
 		// combat: respawn the dead, then the queued shots (taken under the lock, processed outside it)
 		if (X->mp_dead_av && now - X->mp_death_t >= u32(g_mp_respawn_s * 1000.f))
 		{
-			CTimer slow_t; slow_t.Start();
 			mp_forget_avatar(X->ID.value());
 			mp_avatar_remove(X->ID.value());
-			const u32 t_rm = u32(slow_t.GetElapsed_ms());
 			Fvector p = ai().alife().graph().actor()->o_Position;
 			X->mp_dead_av = FALSE;
 			X->mp_health = 100.f;
@@ -448,7 +480,7 @@ void xrServer::mp_UpdateAvatars()
 				auto av = const_cast<CALifeSimulator*>(ai().get_alife())->m_avatars.find(X->ID.value());
 				if (av != const_cast<CALifeSimulator*>(ai().get_alife())->m_avatars.end()) X->mp_avatar_eid = av->second.id;
 				s_cs.respawns++;
-				Msg("[mp] avatar 0x%08x RESPAWNED at (%.1f,%.1f,%.1f) new entity id=%u (remove %u ms, total %u ms)", X->ID.value(), X->mp_pos.x, X->mp_pos.y, X->mp_pos.z, X->mp_avatar_eid, t_rm, u32(slow_t.GetElapsed_ms()));
+				Msg("[mp] avatar 0x%08x RESPAWNED at (%.1f,%.1f,%.1f) new entity id=%u", X->ID.value(), X->mp_pos.x, X->mp_pos.y, X->mp_pos.z, X->mp_avatar_eid);
 			}
 			continue;
 		}
@@ -459,9 +491,29 @@ void xrServer::mp_UpdateAvatars()
 		}
 		for (const auto& sh : shots)
 		{
-			CTimer ft; ft.Start();
 			mp_ProcessFire(X, sh, cls, now);
-			if (ft.GetElapsed_ms() > 20) Msg("! [mp] slow shot: %u ms", u32(ft.GetElapsed_ms()));
+		}
+		if (!X->mp_dead_av)
+		{
+			// NPC (and anomaly) damage: the avatar is an online CActor whose engine health NPC bullets and bites reduce. Fold the loss
+			// into the replicated mp_health (1.0 engine health = 100 HP) and put the engine health back, so mp_health stays the only truth.
+			if (CActor* a = smart_cast<CActor*>(Level().Objects.net_Find(X->mp_avatar_eid)))
+			{
+				const float h = a->GetfHealth();
+				if (h < 1.f)
+				{
+					const u16 who = a->conditions().GetWhoHitLastTimeID();
+					const CObject* wo = who != 0xffff ? Level().Objects.net_Find(who) : nullptr;
+					const float before = X->mp_health;
+					s_cs.hit_by_npc++;
+					char by[80];
+					xr_sprintf(by, "%s id=%u", wo ? wo->cNameSect().c_str() : "env", who);
+					Msg("[mp] avatar 0x%08x hurt by %s: health %.1f -> %.1f", X->ID.value(), by, before, _max(before - (1.f - h) * 100.f, 0.f));
+					a->SetfHealth(1.f);
+					a->conditions().ClearWounds(); // a bleeding wound would drain mp_health to death: there is no healing item in mp yet
+					mp_damage_avatar(X, (1.f - h) * 100.f, now, by);
+				}
+			}
 		}
 		if (X->mp_dead_av) { X->mp_req_set = FALSE; continue; }
 		if (!X->mp_req_set) continue;
@@ -495,8 +547,8 @@ void xrServer::mp_Replicate()
 	{
 		s_cs.t = Device.dwTimeGlobal;
 		s_last_fired = s_cs.fired;
-		Msg("[mp] combat shots=%u rate_limited=%u rejected=%u hit_npc=%u hit_avatar=%u hit_world=%u miss=%u kills_npc=%u kills_avatar=%u respawns=%u", s_cs.fired, s_cs.rate,
-		    s_cs.bad, s_cs.hit_npc, s_cs.hit_av, s_cs.hit_world, s_cs.miss, s_cs.kills_npc, s_cs.kills_av, s_cs.respawns);
+		Msg("[mp] combat shots=%u rate_limited=%u rejected=%u hit_npc=%u hit_avatar=%u hit_by_npc=%u hit_world=%u miss=%u kills_npc=%u kills_avatar=%u respawns=%u", s_cs.fired, s_cs.rate,
+		    s_cs.bad, s_cs.hit_npc, s_cs.hit_av, s_cs.hit_by_npc, s_cs.hit_world, s_cs.miss, s_cs.kills_npc, s_cs.kills_av, s_cs.respawns);
 	}
 	const u32 now = Device.dwTimeGlobal, period = 1000 / u32(_max(1, g_mp_rep_hz));
 	struct F

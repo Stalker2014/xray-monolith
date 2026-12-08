@@ -73,7 +73,9 @@ PROTECT_API void CRenderDevice::Initialize()
 		m_hWnd = CreateWindowEx(WS_EX_TOPMOST,
 		                        wndclass, "S.T.A.L.K.E.R.: Anomaly", m_dwWindowStyle,
 		                        /*rc.left, rc.top, */CW_USEDEFAULT, CW_USEDEFAULT,
-		                        (rc.right - rc.left), (rc.bottom - rc.top), 0L,
+		                        (rc.right - rc.left), (rc.bottom - rc.top),
+		                        // mp: a headless worker owns a message-only window: it never gets desktop broadcasts, so a client crashing elsewhere cannot stall its message pump
+		                        strstr(GetCommandLine(), "-headless") ? HWND_MESSAGE : 0L,
 		                        0, hInstance, 0L);
 	}
 
