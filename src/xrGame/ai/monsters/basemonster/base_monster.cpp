@@ -417,6 +417,19 @@ void CBaseMonster::UpdateCL()
 	}
 
 	control().update_frame();
+	if (MP_MIRROR() && g_Alive() && g_mp_anim_fix && !NET.empty())
+	{
+		// mp: CControlDirection::update_frame (just ran) sets the model matrix from path_builder().m_body, which nothing updates on a replica,
+		// so it overwrote the interpolated yaw CCustomMonster::UpdateCL applied (monsters rendered with a fixed heading while travelling).
+		// Re-apply the replicated heading and body pitch, exactly as CCustomMonster::UpdateCL does.
+		const Fvector P = Position();
+		XFORM().rotateY(NET_Last.o_model);
+		XFORM().translate_over(P);
+		Fmatrix M;
+		M.setHPB(0.0f, -NET_Last.o_torso.pitch, 0.0f);
+		XFORM().mulB_43(M);
+	}
+	{ extern int g_mp_animlog_id; extern u32 g_mp_animlog_until; if (((int)ID() == g_mp_animlog_id || g_mp_animlog_id == -2) && Device.dwTimeGlobal < g_mp_animlog_until) anim().mp_log(); }
 
 	m_pPhysics_support->in_UpdateCL();
 }

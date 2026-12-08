@@ -40,10 +40,23 @@ bool CLevel::Load_GameSpecific_Before()
 		if (!ai().get_game_graph())
 		{
 			string_path fn;
-			R_ASSERT2(FS.exist(fn, "$game_spawn$", "all", ".spawn"), "mirror: can't find all.spawn");
-			IReader* file = FS.r_open(fn);
-			IReader* chunk = file->open_chunk(4);
-			R_ASSERT2(chunk, "mirror: spawn has no graph chunk");
+			// all.graph = spawn chunk 4 extracted by `AnomalyMP.exe -mp_extract_graph` (tools\extract-graph.ps1); with it the client never opens all.spawn
+			// (which also holds every spawn object). Falls back to chunk 4 of all.spawn.
+			IReader* file = nullptr;
+			IReader* chunk = nullptr;
+			if (FS.exist(fn, "$game_spawn$", "all", ".graph"))
+			{
+				file = FS.r_open(fn);
+				chunk = file;
+				Msg("[mp] mirror: game graph from all.graph (%s)", fn);
+			}
+			else
+			{
+				R_ASSERT2(FS.exist(fn, "$game_spawn$", "all", ".spawn"), "mirror: can't find all.graph or all.spawn");
+				file = FS.r_open(fn);
+				chunk = file->open_chunk(4);
+				R_ASSERT2(chunk, "mirror: spawn has no graph chunk");
+			}
 			CGameGraph* graph = xr_new<CGameGraph>(*chunk);
 			static void* s_graph_buffer = nullptr;
 			spawn_overlays::CSpawnOverlays overlays("all");

@@ -887,6 +887,13 @@ public:
 };
 #endif
 
+#if !MP_CLIENT_BUILD
+void mp_roundtrip_run(); // mp_roundtrip_sv.cpp
+struct CCC_MpRoundTrip : public IConsole_Command {
+	CCC_MpRoundTrip(LPCSTR n) : IConsole_Command(n) { bEmptyArgsHandled = true; }
+	virtual void Execute(LPCSTR) { mp_roundtrip_run(); }
+};
+#endif
 int g_mp_follow = 0;
 extern int g_mp_animlog_id; extern u32 g_mp_animlog_until;
 struct CCC_MpAnimLog : public IConsole_Command {
@@ -3003,6 +3010,8 @@ void CCC_RegisterCommands()
 	CMD1(CCC_MpAnimLog, "mp_animlog");
 	CMD4(CCC_Integer, "mp_follow", &g_mp_follow, 0, 65535);
 #if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
+	{ extern int g_mp_sched_avatar; CMD4(CCC_Integer, "mp_sched_avatar", &g_mp_sched_avatar, 0, 1); }
+	CMD1(CCC_MpRoundTrip, "mp_rt_test");
 	CMD2(CCC_MpEntityOp, "mp_kill", 0);
 	CMD2(CCC_MpEntityOp, "mp_release", 1);
 	CMD2(CCC_MpPlayer, "mp_player_add", 0);

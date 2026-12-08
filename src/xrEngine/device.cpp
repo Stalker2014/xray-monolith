@@ -503,6 +503,12 @@ void CRenderDevice::on_idle()
 			s_work_ms.push_back(float(now.QuadPart - s_frame_start.QuadPart) * 1000.0f / s_freq.QuadPart);
 			for (int i = 0; i < MP_SYS_COUNT; i++)
 				s_sys_ms[i].push_back(float(InterlockedExchange64(&g_mp_sys_us[i], 0)) / 1000.0f);
+			if (s_work_ms.back() > 33.f) // mp: which system made this tick slow (the heartbeat only has percentiles)
+			{
+				char b[200]; int l = 0;
+				for (int i = 0; i < MP_SYS_COUNT; i++) l += _snprintf_s(b + l, sizeof(b) - l, _TRUNCATE, " %s=%.1f", s_sys_name[i], s_sys_ms[i].back());
+				Msg("[mp] SLOW tick f=%u work=%.1f ms:%s", dwFrame, s_work_ms.back(), b);
+			}
 		}
 
 		// pace: sleep out the remainder of the tick period, spin the last ~1 ms

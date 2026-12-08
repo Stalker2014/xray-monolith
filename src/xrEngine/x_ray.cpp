@@ -1098,6 +1098,26 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	InitSettings();
 	Msg(XRAY_MONOLITH_VERSION);
 
+	// mp: tool mode `-mp_extract_graph <file name>`: write chunk 4 (game graph + cross tables) of all.spawn to $app_data_root$\<file name>, then exit.
+	// The mirror reads this file (gamedata\spawnsll.graph) instead of all.spawn, see CLevel::Load_GameSpecific_Before.
+	if (const char* eg = strstr(GetCommandLine(), "-mp_extract_graph "))
+	{
+		string_path name, fn, out;
+		xr_strcpy(name, eg + 18);
+		if (char* sp = strchr(name, ' ')) *sp = 0;
+		int rc = 1;
+		if (FS.exist(fn, "$game_spawn$", "all", ".spawn"))
+		{
+			IReader* f = FS.r_open(fn);
+			IReader* c = f->open_chunk(4);
+			FS.update_path(out, "$app_data_root$", name);
+			if (c)
+				if (IWriter* w = FS.w_open(out)) { w->w(c->pointer(), c->length()); FS.w_close(w); Msg("[mp] extracted game graph: %u bytes -> %s", c->length(), out); rc = 0; }
+		}
+		FlushLog();
+		return rc;
+	}
+
 	{
 		FS_FileSet fset;
 		FS.file_list(fset, "$game_data$", FS_ListFiles, "*");

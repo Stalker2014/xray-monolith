@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "xrSheduler.h"
 #include "xr_object.h"
+#include "../xrCore/mp_systime.h"
 
 //#define DEBUG_SCHEDULER
 
@@ -365,7 +366,18 @@ void CSheduler::ProcessStep()
 
 		m_current_step_obj = T.Object;
 		// try {
+		LARGE_INTEGER mp_q0, mp_q1; // mp: log single updates that take > 8 ms (worker only)
+		static const bool s_mp_slow_log = MP_WORKER();
+		shared_str mp_nm;
+		if (s_mp_slow_log) { QueryPerformanceCounter(&mp_q0); if (CObject* co = dynamic_cast<CObject*>(T.Object)) mp_nm = co->cName(); }
 		T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(_max(u32(T.Object->shedule.t_max), u32(1000)))));
+		if (s_mp_slow_log)
+		{
+			static LARGE_INTEGER mp_f = []() { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return f; }();
+			QueryPerformanceCounter(&mp_q1);
+			const float ms = float(mp_q1.QuadPart - mp_q0.QuadPart) * 1000.f / float(mp_f.QuadPart);
+			if (ms > 8.f) Msg("[mp] slow shedule_Update %.1f ms: %s", ms, mp_nm.size() ? mp_nm.c_str() : "<non-object>");
+		}
 		if (!m_current_step_obj)
 		{
 #ifdef DEBUG_SCHEDULER

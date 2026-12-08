@@ -1104,15 +1104,35 @@ void CAI_Stalker::UpdateCL()
 			XFORM().translate_over(P);
 		}
 		m_pPhysics_support->in_UpdateCL();
+		{ // mp: the held weapon arrives as a child entity (spawned with ID_Parent, taken into the inventory by the stock ownership event); the
+		  // object handler that would wield it does not run on a replica, so make it the active, visible item here (protocol 13.7)
+			CInventory& inv = inventory();
+			u16 want = NO_ACTIVE_SLOT;
+			if (g_Alive())
+				for (u16 i = 1; i <= LAST_SLOT && want == NO_ACTIVE_SLOT; ++i)
+					if (PIItem it = inv.ItemFromSlot(i)) if (smart_cast<CWeapon*>(&it->object())) want = i;
+			if (inv.GetActiveSlot() != want)
+			{
+				inv.SetActiveSlot(want);
+				if (want != NO_ACTIVE_SLOT)
+				{
+					PIItem it = inv.ItemFromSlot(want);
+					if (CHudItem* h = smart_cast<CHudItem*>(&it->object())) { h->OnActiveItem(); h->SwitchState(CHUDState::eIdle); } // stock activation (addons), no hud animation chain on a replica
+					it->object().setVisible(TRUE);
+					it->object().setEnabled(TRUE);
+				}
+			}
+		}
 		{ extern int g_mp_animlog_id; extern u32 g_mp_animlog_until; if ((int)ID() == g_mp_animlog_id && Device.dwTimeGlobal < g_mp_animlog_until) animation().mp_log(); }
 
 		u32& t = s_mp_st_log[ID()];
 		if (Device.dwTimeGlobal - t >= 1000)
 		{
 			t = Device.dwTimeGlobal;
-			Msg("[mp] cl stalker id=%u %s pos=(%.2f,%.2f,%.2f) health=%.2f alive=%d net_queue=%u ts=%u nt=%u body_yaw=%.2f vel_heading=%.2f speed=%.2f mtype=%d mental=%d legs_dir=%d facing=%.2f", ID(), cName().c_str(),
+			Msg("[mp] cl stalker id=%u %s pos=(%.2f,%.2f,%.2f) health=%.2f alive=%d net_queue=%u ts=%u nt=%u body_yaw=%.2f vel_heading=%.2f speed=%.2f mtype=%d mental=%d legs_dir=%d facing=%.2f wpn=%s vis=%d slot=%d", ID(), cName().c_str(),
 			    Position().x, Position().y, Position().z, GetfHealth(), g_Alive() ? 1 : 0, (u32)NET.size(), Level().timeServer(), NET.empty() ? 0u : NET.back().dwTimeStamp,
-			    NET_Last.o_model, vel_heading, an.speed, (int)movement().movement_type(), (int)movement().mental_state(), (int)animation().legs_direction_dbg(), XFORM().k.getH());
+			    NET_Last.o_model, vel_heading, an.speed, (int)movement().movement_type(), (int)movement().mental_state(), (int)animation().legs_direction_dbg(), XFORM().k.getH(),
+			    inventory().ActiveItem() ? inventory().ActiveItem()->object().cNameSect().c_str() : "-", inventory().ActiveItem() ? (int)inventory().ActiveItem()->object().getVisible() : -1, (int)(s16)inventory().GetActiveSlot());
 		}
 		return;
 	}
