@@ -26,9 +26,11 @@ void mp_avatar_remove(u32 pid);
 void xrServer::mp_AcceptRemote(IClient* CL)
 {
 	xrClientData* X = static_cast<xrClientData*>(CL);
+	if (X->mp_remote) return; // already accepted (early connection-data request, see OnCL_Connected)
 	X->mp_remote = TRUE;
 	X->mp_active = FALSE;
 	X->mp_known.clear();
+	X->mp_dead.clear();
 	Msg("[mp] remote client 0x%08x connected (%s)", CL->ID.value(), CL->m_cAddress.to_string().c_str());
 	char empty[1] = "";
 	SendConnectResult(CL, 1, 0, empty);
@@ -44,39 +46,110 @@ static void mp_send_destroy(xrServer* S, xrClientData* CL, u16 id)
 	S->SendTo(CL->ID, P, net_flags(TRUE, TRUE));
 }
 
+// Replicated classes. The interest radius per class comes from g_mp_rep_radius (NPCs) / g_mp_avatar_radius / g_mp_item_radius.
+enum { MPC_NONE, MPC_AVATAR, MPC_NPC, MPC_ITEM };
+float g_mp_avatar_radius = 300.f;
+float g_mp_item_radius = 60.f;
+int g_mp_item_every = 5; // items and corpses carry little state: send their UPDATE every Nth replication tick
+
+static int mp_classify_base(CSE_Abstract* E)
+{
+	if (!E->owner || !E->net_Ready || E->s_flags.is(M_SPAWN_OBJECT_PHANTOM)) return MPC_NONE;
+	if (CSE_ALifeCreatureAbstract* c = E->cast_creature_abstract())
+	{
+		if (smart_cast<CSE_ALifeCreatureActor*>(E))
+			return E->s_flags.is(M_SPAWN_OBJECT_ASPLAYER) ? MPC_NONE : MPC_AVATAR; // ASPLAYER = the worker's ghost actor
+		if (E->ID_Parent != 0xffff) return MPC_NONE;
+		return (E->cast_human_abstract() || E->cast_monster_abstract()) ? MPC_NPC : MPC_NONE;
+	}
+	if (E->cast_inventory_item() && E->ID_Parent == 0xffff && smart_cast<CSE_ALifeItem*>(E)) return MPC_ITEM;
+	return MPC_NONE;
+}
+
+static int mp_classify(xrClientData* CL, CSE_Abstract* E)
+{
+	if (E->ID == CL->mp_avatar_eid) return MPC_NONE; // a client never gets its own avatar back
+	return mp_classify_base(E);
+}
+
+// Replicable entities, classified once per replication pass and shared by every client (the RTTI casts over all
+// entities per client were the worker's tick cost with 20 clients). ponytail: still a linear pass per tick; the grid replaces it.
+static xr_vector<std::pair<CSE_Abstract*, int>> s_mp_cands;
+
+static float mp_class_radius(int c)
+{
+	return c == MPC_AVATAR ? g_mp_avatar_radius : c == MPC_ITEM ? g_mp_item_radius : g_mp_rep_radius;
+}
+
+static bool mp_is_dead(CSE_Abstract* E)
+{
+	CSE_ALifeCreatureAbstract* c = E->cast_creature_abstract();
+	return c && !c->g_Alive();
+}
+
+// The server entity only holds the last exported sample (NPCs export at their shedule rate, up to 250 ms stale): publish the
+// live object position instead, so mirrors interpolate fresh data.
+static void mp_refresh(CSE_Abstract* E)
+{
+	if (E->cast_creature_abstract() && !smart_cast<CSE_ALifeCreatureActor*>(E)) // avatars: the entity is authoritative
+		if (CObject* o = Level().Objects.net_Find(E->ID)) E->o_Position = o->Position();
+}
+
+static void mp_send_die(xrServer* S, xrClientData* CL, u16 id)
+{
+	NET_Packet P;
+	P.w_begin(M_EVENT);
+	P.w_u32(Level().timeServer());
+	P.w_u16(GE_DIE);
+	P.w_u16(id); // destination
+	P.w_u16(id); // killer = itself (CEntity::OnEvent GE_DIE: u16 who, u32 cl)
+	P.w_u32(0);
+	S->SendTo(CL->ID, P, net_flags(TRUE, TRUE));
+}
+
 void xrServer::mp_ReplicateTo(xrClientData* CL)
 {
 	if (!CL->mp_has_avatar) return;
+	static u32 s_cands_frame = u32(-1); // candidates are built by the first client due in a frame
+	if (s_cands_frame != Device.dwFrame)
+	{
+		s_cands_frame = Device.dwFrame;
+		s_mp_cands.clear();
+		for (auto& kv : entities)
+			if (const int cls = mp_classify_base(kv.second)) s_mp_cands.push_back(std::make_pair(kv.second, cls));
+	}
 	const Fvector c = CL->mp_pos;
-	const float r = g_mp_rep_radius, r_keep = r + 20.f;
+	const bool slow_tick = (CL->mp_tick++ % u32(_max(1, g_mp_item_every))) == 0;
 
-	// 1. destroy: gone from the world, dead, or out of range (with hysteresis)
+	// 1. destroy: gone from the world, no longer replicable (e.g. an item picked up) or out of range (with hysteresis).
+	// A creature that died stays known as a corpse (it got GE_DIE below) until it is removed or leaves range.
 	for (auto it = CL->mp_known.begin(); it != CL->mp_known.end();)
 	{
 		CSE_Abstract* E = ID_to_entity(it->first);
-		bool keep = E && E == it->second && E->net_Ready && E->Net_Relevant() &&
-			E->o_Position.distance_to(c) <= r_keep;
+		const int cls = E ? mp_classify(CL, E) : MPC_NONE;
+		bool keep = E && E == it->second && cls != MPC_NONE && E->o_Position.distance_to(c) <= mp_class_radius(cls) + 20.f;
 		if (keep)
 		{
 			++it;
 			continue;
 		}
 		Msg("[mp] rep -> 0x%08x destroy id=%u%s", CL->ID.value(), it->first,
-		    !E || E != it->second ? " (removed)" : (!E->Net_Relevant() ? " (dead)" : " (out of range)"));
+		    !E || E != it->second ? " (removed)" : (cls == MPC_NONE ? " (not replicable)" : " (out of range)"));
 		mp_send_destroy(this, CL, it->first);
+		CL->mp_dead.erase(it->first);
 		it = CL->mp_known.erase(it);
 	}
 
-	// 2. spawn new stalkers in range
-	for (auto& kv : entities)
+	// 2. spawn new entities in range. Living creatures only: a corpse is only replicated to clients that watched it die.
+	for (const auto& cd : s_mp_cands)
 	{
-		CSE_Abstract* E = kv.second;
-		if (!E->owner || !E->net_Ready || E->ID_Parent != 0xffff) continue;
-		if (E->s_flags.is(M_SPAWN_OBJECT_PHANTOM)) continue;
-		if (!E->cast_human_abstract() || !E->Net_Relevant()) continue;
-		if (CL->mp_known.find(E->ID) != CL->mp_known.end()) continue;
-		if (E->o_Position.distance_to(c) > r) continue;
+		CSE_Abstract* E = cd.first;
+		const int cls = cd.second;
+		if (E->ID == CL->mp_avatar_eid || CL->mp_known.find(E->ID) != CL->mp_known.end()) continue;
+		if (cls != MPC_ITEM && mp_is_dead(E)) continue;
+		if (E->o_Position.distance_to(c) > mp_class_radius(cls)) continue;
 
+		mp_refresh(E);
 		Flags16 save = E->s_flags;
 		E->s_flags.set(M_SPAWN_UPDATE, TRUE);
 		NET_Packet P;
@@ -85,11 +158,11 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 		E->s_flags = save;
 		SendTo(CL->ID, P, net_flags(TRUE, TRUE));
 		CL->mp_known[E->ID] = E;
-		Msg("[mp] rep -> 0x%08x spawn id=%u %s pos=(%.1f,%.1f,%.1f) bytes=%u", CL->ID.value(), E->ID,
-		    E->name_replace(), E->o_Position.x, E->o_Position.y, E->o_Position.z, P.B.count);
+		Msg("[mp] rep -> 0x%08x spawn id=%u %s class=%d pos=(%.1f,%.1f,%.1f) bytes=%u", CL->ID.value(), E->ID,
+		    E->name_replace(), cls, E->o_Position.x, E->o_Position.y, E->o_Position.z, P.B.count);
 	}
 
-	// 3. updates (unreliable, state-complete records)
+	// 3. death events, then updates (unreliable, state-complete records)
 	// ponytail: verification log, every 1.5 s per client; compare with '[mp] cl stalker' in the client log
 	const bool log_now = Device.dwTimeGlobal - CL->mp_log_t >= 1500;
 	if (log_now) CL->mp_log_t = Device.dwTimeGlobal;
@@ -98,9 +171,17 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 	for (auto& kv : CL->mp_known)
 	{
 		CSE_Abstract* E = kv.second;
-		if (log_now)
-			Msg("[mp] sv 0x%08x stalker id=%u %s pos=(%.2f,%.2f,%.2f)", CL->ID.value(), E->ID, E->name_replace(), E->o_Position.x, E->o_Position.y,
-			    E->o_Position.z);
+		const int cls = mp_classify(CL, E);
+		if (cls != MPC_ITEM && mp_is_dead(E) && CL->mp_dead.insert(E->ID).second)
+		{
+			mp_send_die(this, CL, E->ID);
+			Msg("[mp] rep -> 0x%08x die id=%u %s", CL->ID.value(), E->ID, E->name_replace());
+		}
+		if (cls == MPC_ITEM && !slow_tick) continue;
+		if (log_now && cls != MPC_ITEM)
+			Msg("[mp] sv 0x%08x %s id=%u %s pos=(%.2f,%.2f,%.2f)", CL->ID.value(), cls == MPC_AVATAR ? "avatar-ent" : "stalker", E->ID,
+			    E->name_replace(), E->o_Position.x, E->o_Position.y, E->o_Position.z);
+		mp_refresh(E);
 		u32 pos;
 		P.w_u16(E->ID);
 		P.w_chunk_open8(pos);
@@ -162,6 +243,11 @@ void xrServer::mp_UpdateAvatars()
 			X->mp_has_avatar = TRUE;
 			X->mp_move_t = now;
 			mp_avatar_pids.push_back(X->ID.value());
+			if (auto* sim = const_cast<CALifeSimulator*>(ai().get_alife()))
+			{
+				auto av = sim->m_avatars.find(X->ID.value());
+				if (av != sim->m_avatars.end()) X->mp_avatar_eid = av->second.id;
+			}
 			Msg("[mp] client 0x%08x avatar created at (%.1f,%.1f,%.1f)", X->ID.value(), X->mp_pos.x, X->mp_pos.y, X->mp_pos.z);
 			continue;
 		}
@@ -189,6 +275,7 @@ void xrServer::mp_UpdateAvatars()
 
 void xrServer::mp_Replicate()
 {
+	mp_scope _mp(MP_REP);
 	mp_UpdateAvatars();
 	const u32 now = Device.dwTimeGlobal, period = 1000 / u32(_max(1, g_mp_rep_hz));
 	struct F
@@ -229,6 +316,7 @@ void xrServer::mp_OnRemoteConnected(xrClientData* CL)
 
 	SendConfigFinished(CL->ID);
 	CL->mp_known.clear();
+	CL->mp_dead.clear();
 	CL->mp_active = TRUE;
 	Msg("[mp] client 0x%08x configured; replicating stalkers within %.0f m of its avatar", CL->ID.value(), g_mp_rep_radius);
 }

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 #include "xrserver.h"
 #include "xrmessages.h"
 #include "xrserver_objects.h"
@@ -103,6 +104,8 @@ void xrServer::SendConnectionData(IClient* _CL)
 void xrServer::OnCL_Connected(IClient* _CL)
 {
 	xrClientData* CL = (xrClientData*)_CL;
+	// mp: a UDP client may send M_CLIENT_REQUEST_CONNECTION_DATA before AttachNewClient ran (a bot does, a mirror waits for the connect result)
+	if (!CL->mp_remote && MP_WORKER() && NetUdp_IsUdpId(CL->ID.value())) mp_AcceptRemote(CL);
 	if (CL->mp_remote) // mp: mirror client of a worker
 	{
 		mp_OnRemoteConnected(CL);
@@ -144,9 +147,9 @@ void xrServer::SendConnectResult(IClient* CL, u8 res, u8 res1, char* ResultStr)
 	else
 		P.w_u8(0);
 	P.w_stringZ(Level().m_caServerOptions);
-	if (static_cast<xrClientData*>(CL)->mp_remote)
+	if (static_cast<xrClientData*>(CL)->mp_remote && !NetUdp_IsUdpId(CL->ID.value()))
 	{
-		// mp: the UDP transport has no session-description side channel (DirectPlay's EnumHosts); send the level to load here
+		// mp: DirectPlay mirror only (UDP clients get SESSION_INFO, NetUdp_SetSessionInfo); level to load
 		P.w_stringZ(Level().name().c_str());
 		P.w_stringZ(game_sv_GameState::parse_level_version(Level().m_caServerOptions).c_str());
 	}

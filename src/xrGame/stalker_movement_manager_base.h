@@ -135,6 +135,15 @@ protected:
 	stalker_movement_params m_target;
 
 public:
+	// mp: a mirror replica never runs update(), so write the animation-driving state directly
+	void mp_force_state(EBodyState b, EMentalState m, EMovementType t)
+	{
+		m_current.m_body_state = m_target.m_body_state = b;
+		m_current.m_mental_state = m_target.m_mental_state = m;
+		m_current.m_movement_type = m_target.m_movement_type = t;
+	}
+
+public:
 	SBoneRotation m_head;
 
 private:

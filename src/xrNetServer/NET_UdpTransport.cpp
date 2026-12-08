@@ -485,6 +485,7 @@ bool IPureServer::UdpStart(u32 maxClients)
 {
 	char v[32];
 	u32 port = Param("-mp_listen", v, sizeof(v)) ? u32(atoi(v)) : kDefaultPort;
+	if (Param("-mp_max_clients", v, sizeof(v)) && atoi(v) > 0) maxClients = u32(atoi(v)); // DirectPlay caps at 32; the UDP transport does not
 	udp = new UdpServerTransport(this);
 	if (!udp->Start(port, maxClients))
 	{

@@ -211,7 +211,7 @@ void CActorCondition::UpdateCondition()
 
 		m_fAlcohol += v_alcohol * m_fDeltaTime;
 		clamp(m_fAlcohol, 0.0f, 1.0f);
-		if (IsGameTypeSingle())
+		if (IsGameTypeSingle() && Actor()) // mp: no local actor on a mirror
 		{
 			CEffectorCam* ce = Actor()->Cameras().GetCamEffector((ECamEffectorType)effAlcohol);
 			if (ce)
@@ -258,7 +258,7 @@ void CActorCondition::UpdateCondition()
 	m_fAlcohol += v_alcohol * m_fDeltaTime;
 	clamp(m_fAlcohol, 0.0f, 1.0f);
 
-	if (IsGameTypeSingle())
+	if (IsGameTypeSingle() && Actor()) // mp: no local actor on a mirror
 	{
 		CEffectorCam* ce = Actor()->Cameras().GetCamEffector((ECamEffectorType)effAlcohol);
 		if ((m_fAlcohol > 0.0001f))

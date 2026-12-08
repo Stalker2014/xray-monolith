@@ -1,4 +1,5 @@
 #include "pch_script.h"
+#include "../xrCore/mp_systime.h"
 #include "Actor_Flags.h"
 #include "hudmanager.h"
 #ifdef DEBUG
@@ -1127,6 +1128,12 @@ float CActor::currentFOV()
 void CActor::UpdateCL()
 {
 	PROF_EVENT("CActor UpdateCL", PROF_CAT(GameLogic));
+	if (MP_MIRROR() && Remote())
+	{
+		inherited::UpdateCL();
+		m_pPhysics_support->in_UpdateCL();
+		return;
+	}
 	if (g_Alive() && Level().CurrentViewEntity() == this)
 	{
 		if (CurrentGameUI() && (!CurrentGameUI()->TopInputReceiver() || (CurrentGameUI()->TopInputReceiver() && !CurrentGameUI()->TopInputReceiver()->StopAnyMove())) && !m_holder)
@@ -1779,6 +1786,11 @@ void CActor::set_state_box(u32 mstate)
 void CActor::shedule_Update(u32 DT)
 {
 	PROF_EVENT("CActor shedule_Update", PROF_CAT(GameLogic));
+	if (MP_MIRROR() && Remote())
+	{
+		mp_puppet_update(DT);
+		return;
+	}
 	setSVU(OnServer());
 	//.	UpdateInventoryOwner			(DT);
 

@@ -64,6 +64,9 @@ public:
 	Fvector mp_req;
 	u32 mp_move_t;
 	u32 mp_log_t;
+	u16 mp_avatar_eid; // entity id of this client's own avatar (never replicated back to it)
+	u32 mp_tick; // replication tick counter (slow classes send updates every Nth tick)
+	xr_set<u16> mp_dead; // known creatures that were already sent GE_DIE
 
 	shared_str m_cdkey_digest;
 	secure_messaging::key_t m_secret_key;
