@@ -165,6 +165,30 @@ void CControlAnimationBase::mp_locomotion()
 	}
 }
 
+
+// mp: per-frame locomotion log. foot-slide ratio = measured horizontal speed / (authored clip linear velocity * playback rate); 1.0 = no sliding.
+void CControlAnimationBase::mp_log()
+{
+	static xr_map<u16, std::pair<Fvector, u32>> last;
+	CBlend* b = m_man->animation().current_blend();
+	const EMotionAnim m = cur_anim_info().get_motion();
+	const float auth = (m < eAnimCount && m_anim_storage[m]) ? m_anim_storage[m]->velocity.velocity.linear : 0.f;
+	auto& l = last[m_object->ID()];
+	const Fvector& p = m_object->Position();
+	const float dt = l.second ? float(Device.dwTimeGlobal - l.second) / 1000.f : 0.f;
+	const float inst = dt > 0.f ? _sqrt(_sqr(p.x - l.first.x) + _sqr(p.z - l.first.z)) / dt : 0.f;
+	const float trav = atan2f(p.x - l.first.x, p.z - l.first.z);
+	l.first = p; l.second = Device.dwTimeGlobal;
+	float fx, fy; Fvector fk = m_object->XFORM().k; fk.getHP(fx, fy);
+	const float rate = b ? b->speed : 0.f;
+	const float dspd = (m < eAnimCount && m_anim_storage[m]) ? GetAnimSpeed(m) : 1.f; // clip's default speed: authored linear velocity is for rate == dspd
+	const float foot = dspd > 0.001f ? auth * rate / dspd : 0.f;
+	Msg("[animlog-m] f=%u t=%u id=%u %s clip=%s(%d) idx=%u cyc=%.3f/%.3f rate=%.2f dspd=%.2f auth=%.2f foot=%.2f real=%.2f smooth=%.2f slide=%.2f facing=%.2f travel=%.2f replica=%d act=%d",
+	    Device.dwFrame, Device.dwTimeGlobal, m_object->ID(), m_object->cName().c_str(), (m < eAnimCount && m_anim_storage[m]) ? m_anim_storage[m]->target_name.c_str() : "-", (int)m, cur_anim_info().index,
+	    b ? b->timeCurrent : 0.f, b ? b->timeTotal : 0.f, rate, dspd, auth, foot, inst, m_mp_actual, foot > 0.05f ? inst / foot : 0.f, -fx, trav, (int)m_mp_replica, (int)m_tAction);
+	if (Device.dwFrame % 20 == 0) FlushLog();
+}
+
 void CControlAnimationBase::clear_override_animation()
 {
 	m_override_animation = eAnimUndefined;

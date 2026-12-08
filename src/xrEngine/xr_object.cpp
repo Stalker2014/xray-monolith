@@ -10,6 +10,8 @@
 #include "../Include/xrRender/Kinematics.h"
 
 #include "x_ray.h"
+
+float (*g_mp_sched_scale)(const Fvector&) = nullptr;
 #include "GameFont.h"
 
 #include "mp_logging.h"
