@@ -13,11 +13,26 @@
 #include "ai_space.h"
 #include "alife_simulator.h"
 #include "alife_graph_registry.h"
+#include "alife_object_registry.h"
+#include "Actor.h"
+#include "entity_alive.h"
+#include "Hit.h"
+#include "ai/stalker/ai_stalker.h"
+#include "ai/monsters/basemonster/base_monster.h"
+#include "../xrCDB/xr_area.h"
+#include "../xrEngine/GameMtlLib.h"
 
 float g_mp_rep_radius = 200.f;
 int g_mp_rep_hz = 10;
 float g_mp_max_speed = 10.f; // m/s, server-side clamp on avatar movement (xz)
 float g_mp_teleport_limit = 50.f; // m, a request further than this from the avatar is rejected outright
+
+float g_mp_respawn_s = 5.f; // dead avatar waits this long, then respawns at the spawn point
+float g_mp_fire_origin_slack = 4.f; // m, a shot origin further than this from the authoritative avatar position is rejected
+float g_mp_fire_range_cap = 500.f;
+int g_mp_fire_log = 0; // 1: log every shot that does not hit an avatar or NPC (what stopped it) // m, upper bound whatever the weapon table says
+static xr_set<u16> s_mp_dead_avatars; // entity ids of avatars that are dead (replicated to the others as GE_DIE)
+static struct mp_combat_stats_t { u32 fired, rate, bad, hit_npc, hit_av, hit_world, miss, kills_npc, kills_av, respawns, t; } s_cs;
 
 bool mp_avatar_add(u32 pid, Fvector v, Fvector* out);
 bool mp_avatar_move(u32 pid, Fvector v, Fvector* out);
@@ -84,6 +99,7 @@ static float mp_class_radius(int c)
 static bool mp_is_dead(CSE_Abstract* E)
 {
 	CSE_ALifeCreatureAbstract* c = E->cast_creature_abstract();
+	if (c && smart_cast<CSE_ALifeCreatureActor*>(E)) return s_mp_dead_avatars.find(E->ID) != s_mp_dead_avatars.end(); // avatar: server-side state
 	return c && !c->g_Alive();
 }
 
@@ -201,9 +217,170 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 	NET_Packet A;
 	A.w_begin(M_MP_AVATAR);
 	A.w_vec3(c);
+	A.w_float(CL->mp_health);
+	A.w_u8(CL->mp_dead_av ? 1 : 0);
 	SendTo(CL->ID, A, net_flags(FALSE, TRUE));
 	if (log_now)
 		Msg("[mp] sv 0x%08x avatar pos=(%.2f,%.2f,%.2f) known=%u", CL->ID.value(), c.x, c.y, c.z, (u32)CL->mp_known.size());
+}
+
+// ---- mp combat: server-authoritative hitscan (docs/protocol.md 13.5) ----
+// Weapon table: content/configs/mod_system_mp_weapons.ltx, section [mp_weapons], "<weapon section> = damage_hp, rounds_per_min, range_m".
+static bool mp_weapon(const char* sect, float& dmg, float& rpm, float& range)
+{
+	if (!pSettings->line_exist("mp_weapons", sect)) return false;
+	LPCSTR v = pSettings->r_string("mp_weapons", sect);
+	return sscanf(v, "%f , %f , %f", &dmg, &rpm, &range) == 3 && dmg > 0.f && rpm > 0.f && range > 0.f;
+}
+
+// Nearest hit of the ray o + d*t (|d| = 1, t in [0, tmax]) on a vertical capsule (axis a0 .. a0 + (0,h,0), radius r). Returns t or -1.
+static float mp_ray_capsule(const Fvector& o, const Fvector& d, float tmax, const Fvector& a0, float h, float r)
+{
+	Fvector w = {o.x - a0.x, o.y - a0.y, o.z - a0.z};
+	const float b = d.y, dd = d.x * w.x + d.y * w.y + d.z * w.z, e = w.y, den = 1.f - b * b;
+	float t = den > 1e-6f ? (b * e - dd) / den : 0.f;
+	float sa = e + b * t;
+	clamp(sa, 0.f, h);
+	t = b * sa - dd;
+	clamp(t, 0.f, tmax);
+	sa = e + b * t;
+	clamp(sa, 0.f, h);
+	Fvector p = {o.x + d.x * t, o.y + d.y * t, o.z + d.z * t}, q = {a0.x, a0.y + sa, a0.z};
+	const float dist = p.distance_to(q);
+	if (dist > r) return -1.f;
+	return _max(0.f, t - _sqrt(r * r - dist * dist));
+}
+
+static void mp_send_fx(xrServer* S, xrClientData* shooter, xr_vector<xrClientData*>& cls, const Fvector& o, const Fvector& end, u8 kind, u16 target, float dmg)
+{
+	NET_Packet P;
+	P.w_begin(M_MP_FX);
+	P.w_u16(shooter->mp_avatar_eid);
+	P.w_vec3(o);
+	P.w_vec3(end);
+	P.w_u8(kind); // 0 miss (open air at range), 1 world, 2 npc, 3 avatar
+	P.w_u16(target);
+	P.w_float(dmg);
+	for (xrClientData* C : cls)
+		if (C == shooter || (C->mp_has_avatar && C->mp_pos.distance_to(o) <= g_mp_avatar_radius))
+			S->SendTo(C->ID, P, net_flags(FALSE, TRUE));
+}
+
+void xrServer::mp_ProcessFire(xrClientData* X, const xrClientData::mp_fire_t& f, xr_vector<xrClientData*>& cls, u32 now)
+{
+	float dmg, rpm, range;
+	s_cs.fired++;
+	if (X->mp_dead_av || !mp_weapon(f.sect, dmg, rpm, range)) { s_cs.bad++; Msg("! [mp] client 0x%08x fire rejected: %s", X->ID.value(), X->mp_dead_av ? "dead" : "unknown weapon section"); return; }
+	Fvector d = f.d;
+	const float len = d.magnitude();
+	if (!(f.o.x == f.o.x && f.o.y == f.o.y && f.o.z == f.o.z && len == len) || fabsf(f.o.x) > 1e6f || fabsf(f.o.z) > 1e6f || fabsf(len - 1.f) > 0.1f ||
+	    f.o.distance_to(X->mp_pos) > g_mp_fire_origin_slack)
+	{
+		s_cs.bad++;
+		Msg("! [mp] client 0x%08x fire rejected: origin/direction invalid (|d|=%.2f, %.1f m from avatar)", X->ID.value(), len, f.o.distance_to(X->mp_pos));
+		return;
+	}
+	d.mul(1.f / len);
+	if (now - X->mp_last_fire < u32(60000.f / rpm * 0.8f)) { s_cs.rate++; return; }
+	X->mp_last_fire = now;
+	range = _min(range, g_mp_fire_range_cap);
+
+	// geometry + NPCs: avatar actor objects (online CActors) are skipped here, avatars are tested as capsules below
+	xr_vector<CObject*> ign;
+	if (g_actor) ign.push_back(g_actor); // the worker's ghost actor stands at the spawn point, ray origins can be inside it
+	for (xrClientData* C : cls)
+		if (C->mp_has_avatar)
+			if (CObject* o = Level().Objects.net_Find(C->mp_avatar_eid)) ign.push_back(o);
+	collide::rq_result R;
+	BOOL got = FALSE;
+	Fvector s0 = f.o;
+	float left = range, acc = 0.f;
+	LPCSTR mtl_name = "-";
+	for (int i = 0; i < 8; ++i) // skip passable static materials (grass, bushes, wire fences) like real bullets do
+	{
+		got = Level().ObjectSpace.RayPick(s0, d, left, collide::rqtBoth, R, ign);
+		if (!got || R.O) break;
+		SGameMtl* mtl = GMLib.GetMaterialByIdx((Level().ObjectSpace.GetStaticTris() + R.element)->material);
+		mtl_name = *mtl->m_Name;
+		if (!mtl->Flags.is(SGameMtl::flPassable)) break;
+		const float adv = R.range + 0.05f;
+		s0.mad(d, adv);
+		left -= adv;
+		acc += adv;
+		if (left <= 0.f) { got = FALSE; break; }
+	}
+	if (got) R.range += acc;
+	float tw = got ? R.range : range + 1.f;
+	xrClientData* victim = nullptr;
+	float tv = range + 1.f;
+	for (xrClientData* C : cls)
+	{
+		if (C == X || !C->mp_has_avatar || C->mp_dead_av) continue;
+		Fvector a0 = {C->mp_pos.x, C->mp_pos.y - 0.2f, C->mp_pos.z};
+		const float t = mp_ray_capsule(f.o, d, range, a0, 1.8f, 0.45f);
+		if (t >= 0.f && t < tv) { tv = t; victim = C; }
+	}
+	CObject* shooter = Level().Objects.net_Find(X->mp_avatar_eid);
+	if (victim && tv < tw)
+	{
+		const float before = victim->mp_health;
+		victim->mp_health -= dmg;
+		s_cs.hit_av++;
+		Fvector end = {f.o.x + d.x * tv, f.o.y + d.y * tv, f.o.z + d.z * tv};
+		Msg("[mp] hit avatar 0x%08x by 0x%08x %s dmg=%.0f health %.0f -> %.0f t=%.1f", victim->ID.value(), X->ID.value(), f.sect, dmg, before, _max(victim->mp_health, 0.f), tv);
+		if (victim->mp_health <= 0.f)
+		{
+			victim->mp_health = 0.f;
+			victim->mp_dead_av = TRUE;
+			victim->mp_death_t = now;
+			s_mp_dead_avatars.insert(victim->mp_avatar_eid);
+			s_cs.kills_av++;
+			Msg("[mp] avatar 0x%08x KILLED by 0x%08x (respawn in %.0f s)", victim->ID.value(), X->ID.value(), g_mp_respawn_s);
+		}
+		mp_send_fx(this, X, cls, f.o, end, 3, victim->mp_avatar_eid, dmg);
+		return;
+	}
+	Fvector end = {f.o.x + d.x * _min(tw, range), f.o.y + d.y * _min(tw, range), f.o.z + d.z * _min(tw, range)};
+	CEntityAlive* ea = got && R.O ? smart_cast<CEntityAlive*>(R.O) : nullptr;
+	if (ea && ea->g_Alive() && (smart_cast<CAI_Stalker*>(ea) || smart_cast<CBaseMonster*>(ea)))
+	{
+		SHit H;
+		H.GenHeader(u16(GE_HIT), ea->ID());
+		H.Time = Level().timeServer();
+		H.whoID = X->mp_avatar_eid;
+		H.weaponID = X->mp_avatar_eid; // no weapon object on the server: the avatar itself
+		H.who = shooter;
+		H.dir = d;
+		H.power = dmg / 100.f; // entity health is 0..1
+		H.boneID = R.element >= 0 ? u16(R.element) : BI_NONE;
+		H.p_in_bone_space.set(0.f, 0.f, 0.f);
+		H.impulse = 10.f;
+		H.hit_type = ALife::eHitTypeFireWound;
+		H.armor_piercing = 0.3f;
+		H.add_wound = true;
+		H.aim_bullet = false;
+		const float before = ea->GetfHealth();
+		ea->SetHitInfo(shooter, nullptr, s16(H.boneID), H.p_in_bone_space, d);
+		ea->Hit(&H);
+		s_cs.hit_npc++;
+		const bool dead = !ea->g_Alive();
+		if (dead) s_cs.kills_npc++;
+		Msg("[mp] hit npc id=%u %s by 0x%08x %s dmg=%.0f bone=%d health %.2f -> %.2f t=%.1f%s", ea->ID(), ea->cNameSect().c_str(), X->ID.value(), f.sect, dmg,
+		    R.element, before, ea->GetfHealth(), tw, dead ? " KILLED" : "");
+		mp_send_fx(this, X, cls, f.o, end, 2, ea->ID(), dmg);
+		return;
+	}
+	if (got) s_cs.hit_world++; else s_cs.miss++;
+	if (g_mp_fire_log) Msg("[mp] shot 0x%08x %s: %s t=%.1f obj=%s", X->ID.value(), f.sect, got ? "blocked" : "open", tw, got && R.O ? R.O->cNameSect().c_str() : (got ? mtl_name : "-"));
+	mp_send_fx(this, X, cls, f.o, end, got ? 1 : 0, 0xffff, 0.f);
+}
+
+static void mp_forget_avatar(u32 pid)
+{
+	CALifeSimulator* sim = const_cast<CALifeSimulator*>(ai().get_alife());
+	if (!sim) return;
+	auto it = sim->m_avatars.find(pid);
+	if (it != sim->m_avatars.end()) s_mp_dead_avatars.erase(it->second.id);
 }
 
 // mp: one avatar per connected remote client: create on connect, apply (clamped) move requests, remove on disconnect.
@@ -228,6 +405,7 @@ void xrServer::mp_UpdateAvatars()
 		bool alive = false;
 		for (xrClientData* X : cls) alive |= X->ID.value() == pid;
 		if (alive) { ++i; continue; }
+		mp_forget_avatar(pid);
 		mp_avatar_remove(pid);
 		mp_avatar_pids.erase(mp_avatar_pids.begin() + i);
 	}
@@ -251,6 +429,41 @@ void xrServer::mp_UpdateAvatars()
 			Msg("[mp] client 0x%08x avatar created at (%.1f,%.1f,%.1f)", X->ID.value(), X->mp_pos.x, X->mp_pos.y, X->mp_pos.z);
 			continue;
 		}
+		// combat: respawn the dead, then the queued shots (taken under the lock, processed outside it)
+		if (X->mp_dead_av && now - X->mp_death_t >= u32(g_mp_respawn_s * 1000.f))
+		{
+			CTimer slow_t; slow_t.Start();
+			mp_forget_avatar(X->ID.value());
+			mp_avatar_remove(X->ID.value());
+			const u32 t_rm = u32(slow_t.GetElapsed_ms());
+			Fvector p = ai().alife().graph().actor()->o_Position;
+			X->mp_dead_av = FALSE;
+			X->mp_health = 100.f;
+			X->mp_req_set = FALSE;
+			X->mp_has_avatar = FALSE;
+			if (mp_avatar_add(X->ID.value(), p, &X->mp_pos))
+			{
+				X->mp_has_avatar = TRUE;
+				X->mp_move_t = now;
+				auto av = const_cast<CALifeSimulator*>(ai().get_alife())->m_avatars.find(X->ID.value());
+				if (av != const_cast<CALifeSimulator*>(ai().get_alife())->m_avatars.end()) X->mp_avatar_eid = av->second.id;
+				s_cs.respawns++;
+				Msg("[mp] avatar 0x%08x RESPAWNED at (%.1f,%.1f,%.1f) new entity id=%u (remove %u ms, total %u ms)", X->ID.value(), X->mp_pos.x, X->mp_pos.y, X->mp_pos.z, X->mp_avatar_eid, t_rm, u32(slow_t.GetElapsed_ms()));
+			}
+			continue;
+		}
+		xr_vector<xrClientData::mp_fire_t> shots;
+		{
+			xrCriticalSection::raii g(&X->mp_fire_cs);
+			shots.swap(X->mp_fire_q);
+		}
+		for (const auto& sh : shots)
+		{
+			CTimer ft; ft.Start();
+			mp_ProcessFire(X, sh, cls, now);
+			if (ft.GetElapsed_ms() > 20) Msg("! [mp] slow shot: %u ms", u32(ft.GetElapsed_ms()));
+		}
+		if (X->mp_dead_av) { X->mp_req_set = FALSE; continue; }
 		if (!X->mp_req_set) continue;
 		const Fvector req = X->mp_req;
 		X->mp_req_set = FALSE;
@@ -277,6 +490,14 @@ void xrServer::mp_Replicate()
 {
 	mp_scope _mp(MP_REP);
 	mp_UpdateAvatars();
+	static u32 s_last_fired = 0;
+	if (s_cs.fired != s_last_fired && Device.dwTimeGlobal - s_cs.t >= 5000)
+	{
+		s_cs.t = Device.dwTimeGlobal;
+		s_last_fired = s_cs.fired;
+		Msg("[mp] combat shots=%u rate_limited=%u rejected=%u hit_npc=%u hit_avatar=%u hit_world=%u miss=%u kills_npc=%u kills_avatar=%u respawns=%u", s_cs.fired, s_cs.rate,
+		    s_cs.bad, s_cs.hit_npc, s_cs.hit_av, s_cs.hit_world, s_cs.miss, s_cs.kills_npc, s_cs.kills_av, s_cs.respawns);
+	}
 	const u32 now = Device.dwTimeGlobal, period = 1000 / u32(_max(1, g_mp_rep_hz));
 	struct F
 	{

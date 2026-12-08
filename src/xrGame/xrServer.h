@@ -67,6 +67,14 @@ public:
 	u16 mp_avatar_eid; // entity id of this client's own avatar (never replicated back to it)
 	u32 mp_tick; // replication tick counter (slow classes send updates every Nth tick)
 	xr_set<u16> mp_dead; // known creatures that were already sent GE_DIE
+	// mp combat (docs/protocol.md 13.5). The queue is filled by the net thread (OnMessage), drained on the main thread.
+	struct mp_fire_t { Fvector o, d; char sect[24]; };
+	xrCriticalSection mp_fire_cs;
+	xr_vector<mp_fire_t> mp_fire_q;
+	u32 mp_last_fire; // time of the last accepted shot
+	float mp_health; // avatar health in HP (max 100), server-authoritative
+	BOOL mp_dead_av; // avatar is dead, waiting to respawn
+	u32 mp_death_t;
 
 	shared_str m_cdkey_digest;
 	secure_messaging::key_t m_secret_key;
@@ -163,6 +171,7 @@ private:
 	void mp_ReplicateTo(xrClientData* CL);
 	void mp_OnRemoteConnected(xrClientData* CL);
 	void mp_UpdateAvatars();
+	void mp_ProcessFire(xrClientData* X, const xrClientData::mp_fire_t& f, xr_vector<xrClientData*>& cls, u32 now);
 	xr_vector<u32> mp_avatar_pids;
 private:
 	typedef

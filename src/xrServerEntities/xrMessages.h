@@ -92,7 +92,9 @@ enum
 	M_CREATE_PLAYER_STATE,
 	M_COMPRESSED_UPDATE_OBJECTS,
 	M_MP_MOVE, // mp: mirror -> worker: vec3 desired avatar position
-	M_MP_AVATAR, // mp: worker -> mirror: vec3 authoritative avatar position
+	M_MP_AVATAR, // mp: worker -> mirror: vec3 authoritative avatar position [+ float health, u8 flags (bit0 dead)]
+	M_MP_FIRE, // mp: mirror -> worker: fire request (docs/protocol.md 13.5)
+	M_MP_FX, // mp: worker -> mirror: shot feedback (docs/protocol.md 13.5)
 
 	MSG_FORCEDWORD = u32(-1)
 };
