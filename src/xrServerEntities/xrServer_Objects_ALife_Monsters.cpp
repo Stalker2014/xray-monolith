@@ -1405,8 +1405,10 @@ bool CSE_ALifeMonsterAbstract::need_update(CSE_ALifeDynamicObject* object)
 #ifdef XRGAME_EXPORTS
 void CSE_ALifeMonsterAbstract::kill()
 {
+#if !MP_CLIENT_BUILD // server-only: group registry
 	if (m_group_id != 0xffff)
 		ai().alife().groups().object(m_group_id).unregister_member(ID);
+#endif
 	set_health(0.f);
 }
 

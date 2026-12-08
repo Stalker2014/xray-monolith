@@ -23,6 +23,7 @@
 
 void CSE_ALifeTraderAbstract::spawn_supplies()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	CSE_ALifeDynamicObject* dynamic_object = smart_cast<CSE_ALifeDynamicObject*>(this);
 	VERIFY(dynamic_object);
 	CSE_Abstract* abstract = dynamic_object->alife().spawn_item("device_pda", base()->o_Position,
@@ -69,6 +70,7 @@ void CSE_ALifeTraderAbstract::spawn_supplies()
 			dynamic_object->spawn_supplies(selected_char.SupplySpawn());
 		}
 	}
+#endif
 }
 
 void CSE_ALifeTraderAbstract::vfInitInventory()
@@ -161,6 +163,7 @@ void CSE_ALifeDynamicObject::detach(CSE_ALifeInventoryItem* tpALifeInventoryItem
 
 void add_online_impl(CSE_ALifeDynamicObject* object, const bool& update_registries)
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	NET_Packet tNetPacket;
 	ClientID clientID;
 	clientID.set(
@@ -217,6 +220,7 @@ void add_online_impl(CSE_ALifeDynamicObject* object, const bool& update_registri
 
 	object->alife().scheduled().remove(object);
 	object->alife().graph().remove(object, object->m_tGraphID, false);
+#endif
 }
 
 void CSE_ALifeTraderAbstract::add_online(const bool& update_registries)
@@ -230,6 +234,7 @@ void CSE_ALifeTraderAbstract::add_online(const bool& update_registries)
 void add_offline_impl(CSE_ALifeDynamicObject* object, const xr_vector<ALife::_OBJECT_ID>& saved_children,
                       const bool& update_registries)
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	for (u32 i = 0, n = saved_children.size(); i < n; ++i)
 	{
 		CSE_ALifeDynamicObject* child = smart_cast<CSE_ALifeDynamicObject*>(
@@ -278,6 +283,7 @@ void add_offline_impl(CSE_ALifeDynamicObject* object, const xr_vector<ALife::_OB
 
 	object->alife().scheduled().add(object);
 	object->alife().graph().add(object, object->m_tGraphID, false);
+#endif
 }
 
 void CSE_ALifeTraderAbstract::add_offline(const xr_vector<ALife::_OBJECT_ID>& saved_children,

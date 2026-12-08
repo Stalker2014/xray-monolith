@@ -32,7 +32,11 @@ CSE_ALifeTraderAbstract* ch_info_get_from_id(u16 id)
 	}
 	else
 	{
+#if MP_CLIENT_BUILD // a mirror has no server entities (Level().Server is null): no trader data to show
+		return nullptr;
+#else
 		return smart_cast<CSE_ALifeTraderAbstract*>(Level().Server->game->get_entity_from_eid(id));
+#endif
 	}
 }
 

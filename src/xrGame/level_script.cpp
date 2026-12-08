@@ -272,6 +272,7 @@ void set_time_factor(float time_factor)
 		return;
 #endif // #ifdef INGAME_EDITOR
 
+	if (!Level().Server) return; // mirror client: the worker owns the time factor
 	Level().Server->game->SetGameTimeFactor(time_factor);
 }
 
@@ -317,6 +318,7 @@ u32 get_time_minutes()
 	return mins;
 }
 
+#if !MP_CLIENT_BUILD // worker-only script API (needs Level().Server->game); not exported to client scripts
 void change_game_time(u32 days, u32 hours, u32 mins)
 {
 	game_sv_Single* tpGame = smart_cast<game_sv_Single *>(Level().Server->game);
@@ -329,6 +331,7 @@ void change_game_time(u32 days, u32 hours, u32 mins)
 		tpGame->alife().time_manager().change_game_time(value);
 	}
 }
+#endif
 
 ::luabind::object get_nearby_covers(const Fvector &pos, float radius)
 {
@@ -3077,7 +3080,9 @@ void CLevel::script_register(lua_State* L)
 			def("get_time_days", get_time_days),
 			def("get_time_hours", get_time_hours),
 			def("get_time_minutes", get_time_minutes),
+#if !MP_CLIENT_BUILD
 			def("change_game_time", change_game_time),
+#endif
 
 			def("get_nearby_covers", get_nearby_covers),
 			def("vertex_link", vertex_link),

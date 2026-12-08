@@ -25,7 +25,9 @@ void CSE_ALifeMonsterBase::on_spawn()
 	if ((probability >= spawn_probability) && !fsimilar(spawn_probability, 1.f))
 		return;
 
+#if !MP_CLIENT_BUILD // server-only: the simulator spawns the item; a mirror receives it by replication
 	alife().spawn_item(item_section, o_Position, m_tNodeID, m_tGraphID, ID)->ID_Parent = ID;
+#endif
 }
 
 extern void add_online_impl(CSE_ALifeDynamicObject* object, const bool& update_registries);

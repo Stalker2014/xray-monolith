@@ -93,45 +93,7 @@ void CALifeObjectRegistry::save(IWriter& memory_stream)
 	Msg("* %d objects are successfully saved", object_count);
 }
 
-CSE_ALifeDynamicObject* CALifeObjectRegistry::get_object(IReader& file_stream)
-{
-	NET_Packet tNetPacket;
-	u16 u_id;
-	// Spawn
-	tNetPacket.B.count = file_stream.r_u16();
-	file_stream.r(tNetPacket.B.data, tNetPacket.B.count);
-	tNetPacket.r_begin(u_id);
-	R_ASSERT2(M_SPAWN==u_id, "Invalid packet ID (!= M_SPAWN)");
-
-	string64 s_name;
-	tNetPacket.r_stringZ(s_name);
-#ifdef DEBUG
-	if (psAI_Flags.test(aiALife)) {
-		Msg					("Loading object %s [%d]b", s_name, tNetPacket.B.count);
-	}
-#endif
-	// create entity
-	CSE_Abstract* tpSE_Abstract = F_entity_Create(s_name);
-	if (!tpSE_Abstract)
-	{
-		Msg("! Can't create entity '%s'", s_name);
-		tNetPacket.B.count = file_stream.r_u16();
-		file_stream.advance(tNetPacket.B.count);
-		return nullptr;
-	}
-	CSE_ALifeDynamicObject* tpALifeDynamicObject = smart_cast<CSE_ALifeDynamicObject*>(tpSE_Abstract);
-	R_ASSERT2(tpALifeDynamicObject, "Non-ALife object in the saved game!");
-	tpALifeDynamicObject->Spawn_Read(tNetPacket);
-
-	// Update
-	tNetPacket.B.count = file_stream.r_u16();
-	file_stream.r(tNetPacket.B.data, tNetPacket.B.count);
-	tNetPacket.r_begin(u_id);
-	R_ASSERT2(M_UPDATE==u_id, "Invalid packet ID (!= M_UPDATE)");
-	tpALifeDynamicObject->UPDATE_Read(tNetPacket);
-
-	return (tpALifeDynamicObject);
-}
+// get_object(IReader&) lives in mp_shared.cpp: the saved-game list reads it on every flavour
 
 void CALifeObjectRegistry::load(IReader& file_stream)
 {

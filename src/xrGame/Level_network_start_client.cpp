@@ -53,7 +53,8 @@ bool CLevel::net_start_client1()
 
 bool CLevel::net_start_client2()
 {
-	if (!MP_CLIENT_BUILD && psNET_direct_connect) // split client: never a local server
+#if !MP_CLIENT_BUILD // split client: never a local server
+	if (psNET_direct_connect)
 	{
 		Server->create_direct_client();
 		//offline account creation
@@ -64,6 +65,7 @@ bool CLevel::net_start_client2()
 			Server->Update();
 		}
 	}
+#endif
 
 	connected_to_server = Connect2Server(*m_caClientOptions);
 
@@ -86,13 +88,15 @@ bool CLevel::net_start_client3()
 		LPCSTR level_ver = NULL;
 		LPCSTR download_url = NULL;
 
-		if (!MP_CLIENT_BUILD && psNET_direct_connect) //single
+#if !MP_CLIENT_BUILD
+		if (psNET_direct_connect) //single
 		{
 			shared_str const& server_options = Server->GetConnectOptions();
 			level_name = name().c_str(); //Server->level_name		(server_options).c_str();
 			level_ver = Server->level_version(server_options).c_str(); //1.0
 		}
 		else //multiplayer
+#endif
 		{
 			level_name = get_net_DescriptionData().map_name;
 			level_ver = get_net_DescriptionData().map_version;

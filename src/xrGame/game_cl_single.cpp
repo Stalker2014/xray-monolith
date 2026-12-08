@@ -73,6 +73,7 @@ float game_cl_Single::GetGameTimeFactor()
 
 void game_cl_Single::SetGameTimeFactor(const float fTimeFactor)
 {
+	if (!Level().Server) return; // mirror client: the worker owns the time factor
 	Level().Server->game->SetGameTimeFactor(fTimeFactor);
 }
 
@@ -94,7 +95,7 @@ float game_cl_Single::GetEnvironmentGameTimeFactor()
 
 void game_cl_Single::SetEnvironmentGameTimeFactor(const float fTimeFactor)
 {
-	if (ai().get_alife() && ai().alife().initialized())
+	if (ai().get_alife() && ai().alife().initialized() && Level().Server)
 		Level().Server->game->SetGameTimeFactor(fTimeFactor);
 	else
 		inherited::SetEnvironmentGameTimeFactor(fTimeFactor);

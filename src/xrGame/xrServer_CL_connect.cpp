@@ -203,7 +203,7 @@ void xrServer::Check_GameSpy_CDKey_Success(IClient* CL)
 	RequestClientDigest(CL);
 };
 
-BOOL g_SV_Disable_Auth_Check = FALSE;
+extern BOOL g_SV_Disable_Auth_Check; // moved to mp_shared.cpp (defined for every flavour)
 
 bool xrServer::NeedToCheckClient_BuildVersion(IClient* CL)
 {

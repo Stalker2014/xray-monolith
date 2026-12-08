@@ -1025,7 +1025,9 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 		mp_attach_console("Anomaly MP - level worker"); // prints its own banner (log is not up yet)
 	}
 
+#if !MP_CLIENT_BUILD // the client binary never parses the worker switch
 	if (strstr(GetCommandLine(), "-mp_worker")) g_mp_role = MP_ROLE_WORKER; // mp: host the remote transport (A-Life rewrites the server options, so the option string cannot carry it)
+#endif
 	if (strstr(GetCommandLine(), "-mp_mirror")) g_mp_role = MP_ROLE_MIRROR; // mp: client-only replica, no xrServer/A-Life
 #if MP_CLIENT_BUILD
 	g_mp_role = MP_ROLE_MIRROR; // split client binary is always a mirror

@@ -28,6 +28,7 @@ void CSE_ALifeDynamicObject::on_spawn()
 
 void CSE_ALifeDynamicObject::on_register()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	CSE_ALifeObject* object = this;
 	while (object->ID_Parent != ALife::_OBJECT_ID(-1))
 	{
@@ -41,6 +42,7 @@ void CSE_ALifeDynamicObject::on_register()
     ::luabind::functor<void> funct;
     if (ai().script_engine().functor("_G.CSE_ALifeDynamicObject_on_register", funct))
         funct((u16)ID);
+#endif
 }
 
 void CSE_ALifeDynamicObject::on_before_register()
@@ -57,41 +59,50 @@ void CSE_ALifeDynamicObject::on_unregister()
 
 void CSE_ALifeDynamicObject::switch_online()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	R_ASSERT(!m_bOnline);
 	m_bOnline = true;
 	alife().add_online(this);
+#endif
 }
 
 void CSE_ALifeDynamicObject::switch_offline()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	R_ASSERT(m_bOnline);
 	m_bOnline = false;
 	alife().remove_online(this);
 
 	clear_client_data();
+#endif
 }
 
 void CSE_ALifeDynamicObject::add_online(const bool& update_registries)
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	if (!update_registries)
 		return;
 
 	alife().scheduled().remove(this);
 	alife().graph().remove(this, m_tGraphID, false);
+#endif
 }
 
 void CSE_ALifeDynamicObject::add_offline(const xr_vector<ALife::_OBJECT_ID>& saved_children,
                                          const bool& update_registries)
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	if (!update_registries)
 		return;
 
 	alife().scheduled().add(this);
 	alife().graph().add(this, m_tGraphID, false);
+#endif
 }
 
 bool CSE_ALifeDynamicObject::synchronize_location()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	if (!ai().level_graph().valid_vertex_id(m_tNodeID)) return false;
 
 	if (!ai().level_graph().valid_vertex_position(o_Position) || ai().level_graph().inside(
@@ -128,10 +139,14 @@ bool CSE_ALifeDynamicObject::synchronize_location()
 	m_fDistance = ai().cross_table().vertex(m_tNodeID).distance();
 
 	return (true);
+#else
+	return false;
+#endif
 }
 
 void CSE_ALifeDynamicObject::try_switch_online()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	CSE_ALifeSchedulable* schedulable = smart_cast<CSE_ALifeSchedulable*>(this);
 	// checking if the abstract monster has just died
 	if (schedulable)
@@ -164,10 +179,12 @@ void CSE_ALifeDynamicObject::try_switch_online()
 	}
 
 	alife().switch_online(this);
+#endif
 }
 
 void CSE_ALifeDynamicObject::try_switch_offline()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	if (!can_switch_offline())
 		return;
 
@@ -181,6 +198,7 @@ void CSE_ALifeDynamicObject::try_switch_offline()
 		return;
 
 	alife().switch_offline(this);
+#endif
 }
 
 bool CSE_ALifeDynamicObject::redundant() const
@@ -192,6 +210,7 @@ bool CSE_ALifeDynamicObject::redundant() const
 
 void CSE_ALifeInventoryBox::add_online(const bool& update_registries)
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	CSE_ALifeDynamicObjectVisual* object = (this);
 
 	NET_Packet tNetPacket;
@@ -233,11 +252,13 @@ void CSE_ALifeInventoryBox::add_online(const bool& update_registries)
 	}
 
 	CSE_ALifeDynamicObjectVisual::add_online(update_registries);
+#endif
 }
 
 void CSE_ALifeInventoryBox::add_offline(const xr_vector<ALife::_OBJECT_ID>& saved_children,
                                         const bool& update_registries)
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	CSE_ALifeDynamicObjectVisual* object = (this);
 
 	for (u32 i = 0, n = saved_children.size(); i < n; ++i)
@@ -289,6 +310,7 @@ void CSE_ALifeInventoryBox::add_offline(const xr_vector<ALife::_OBJECT_ID>& save
 
 
 	CSE_ALifeDynamicObjectVisual::add_offline(saved_children, update_registries);
+#endif
 }
 
 void CSE_ALifeDynamicObject::clear_client_data()

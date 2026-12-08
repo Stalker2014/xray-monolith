@@ -84,7 +84,7 @@ extern int g_sv_Wait_For_Players_Ready;
 extern int G_DELAYED_ROUND_TIME;
 extern int g_sv_Pending_Wait_Time;
 extern u32 g_sv_Client_Reconnect_Time;
-int g_dwEventDelay = 0;
+extern int g_dwEventDelay; // moved to mp_shared.cpp (defined for every flavour)
 
 extern u32 g_sv_adm_menu_ban_time;
 extern xr_token g_ban_times[];

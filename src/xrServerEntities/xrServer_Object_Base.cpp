@@ -121,7 +121,7 @@ CSE_Abstract::CSE_Abstract(LPCSTR caSection)
 	{
 		pcstr const raw_file_name = pSettings->r_string(caSection, "custom_data");
 		IReader const* config = 0;
-#ifdef XRGAME_EXPORTS
+#if defined(XRGAME_EXPORTS) && !MP_CLIENT_BUILD // client: no simulator, read the file directly
 		if (ai().get_alife())
 			config = ai().alife().get_config(raw_file_name);
 		else

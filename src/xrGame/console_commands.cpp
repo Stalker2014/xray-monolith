@@ -563,6 +563,7 @@ public:
 	}
 };
 
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 // mp: mp_anchor_set x y z | mp_anchor_add x y z | mp_anchor_clear -- A-Life switch anchors (headless only)
 class CCC_MpAnchor : public IConsole_Command
 {
@@ -585,6 +586,7 @@ public:
 		Msg("[mp] anchors=%u", (u32)a.size());
 	}
 };
+#endif
 
 
 // mp: replicator radius (worker) and mp_connect <ip[:port]> (mirror client)
@@ -623,6 +625,7 @@ public:
 #include "enemy_manager.h"
 #include "visual_memory_manager.h"
 #include "CharacterPhysicsSupport.h"
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 static void mp_place_avatar_client(ALife::_OBJECT_ID id, const Fvector& pos)
 {
 	CActor* a = smart_cast<CActor*>(Level().Objects.net_Find(id));
@@ -775,6 +778,7 @@ public:
 		else mp_avatar_remove(pid);
 	}
 };
+#endif
 
 // mp: mirror client side. mp_move x y z = one raw move request; mp_goto x y z = walk there at mp_walk_speed, requesting at 10 Hz; mp_stop.
 Fvector g_mp_avatar_pos = {0, 0, 0}; // last authoritative position echoed by the worker (M_MP_AVATAR)
@@ -852,6 +856,7 @@ public:
 	}
 };
 
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 // mp (worker): mp_kill <entity id> kills an online creature; mp_release <entity id> removes any entity (A-Life release). Test hooks
 // for the replicated death/destroy paths.
 class CCC_MpEntityOp : public IConsole_Command
@@ -880,6 +885,7 @@ public:
 		}
 	}
 };
+#endif
 
 int g_mp_follow = 0;
 extern int g_mp_animlog_id; extern u32 g_mp_animlog_until;
@@ -930,6 +936,7 @@ public:
 	}
 };
 
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 class CCC_ALifeSwitchDistance : public IConsole_Command
 {
 public:
@@ -1027,6 +1034,7 @@ public:
 			Log("!Not a single player game!");
 	}
 };
+#endif
 
 //-----------------------------------------------------------------------
 xr_unordered_set<CDemoRecord*> pDemoRecords;
@@ -1382,6 +1390,7 @@ void get_files_list(xr_vector<shared_str>& files, LPCSTR dir, LPCSTR file_ext, b
 
 #include "UIGameCustom.h"
 
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 // Writes the loaded spawn registry (overlays and level packs applied) as an all.spawn file into $app_data_root$.
 class CCC_SpawnOverlaysDump : public IConsole_Command
 {
@@ -1416,6 +1425,7 @@ public:
 		Msg("* spawn written to %s", file_name);
 	}
 };
+#endif
 
 class CCC_ALifeSave : public IConsole_Command
 {
@@ -2163,6 +2173,7 @@ actor->character_physics_support()->SetRemoved();
 //#ifndef MASTER_GOLD
 #	include "game_graph.h"
 
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 struct CCC_JumpToLevel : public IConsole_Command
 {
 	CCC_JumpToLevel(LPCSTR N) : IConsole_Command(N)
@@ -2208,6 +2219,7 @@ struct CCC_JumpToLevel : public IConsole_Command
 		}
 	}
 };
+#endif
 
 //#ifndef MASTER_GOLD
 class CCC_Script : public IConsole_Command
@@ -2935,7 +2947,9 @@ void CCC_RegisterCommands()
 #endif // DEBUG
 
 	CMD1(CCC_ALifeSave, "save"); // save game
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	CMD1(CCC_SpawnOverlaysDump, "spawn_overlays_dump");
+#endif
 	CMD1(CCC_ALifeLoadFrom, "load"); // load game from ...
 	CMD1(CCC_LoadLastSave, "load_last_save"); // load last saved game from ...
 
@@ -2944,47 +2958,63 @@ void CCC_RegisterCommands()
 
 #ifndef MASTER_GOLD
 	CMD1(CCC_ALifeTimeFactor, "al_time_factor");		// set time factor
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	CMD1(CCC_ALifeSwitchDistance, "al_switch_distance");		// set switch distance
 	CMD1(CCC_ALifeSwitchFactor, "al_switch_factor");		// set switch factor
+#endif
 #endif // #ifndef MASTER_GOLD
 
 	// mp: A-Life switch anchors (always registered, only work when -headless)
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	CMD2(CCC_MpAnchor, "mp_anchor_set", 0);
 	CMD2(CCC_MpAnchor, "mp_anchor_add", 1);
 	CMD2(CCC_MpAnchor, "mp_anchor_clear", 2);
+#endif
 	CMD2(CCC_MpMove, "mp_move", 0);
 	CMD2(CCC_MpMove, "mp_goto", 1);
 	CMD2(CCC_MpMove, "mp_stop", 2);
 	CMD2(CCC_MpFire, "mp_fire_at", 0);
 	CMD2(CCC_MpFire, "mp_fire_obj", 1);
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	CMD4(CCC_Integer, "mp_fire_log", &g_mp_fire_log, 0, 1);
 	CMD4(CCC_Float, "mp_respawn_s", &g_mp_respawn_s, 0.5f, 600.f);
 	CMD4(CCC_Float, "mp_fire_origin_slack", &g_mp_fire_origin_slack, 0.5f, 50.f);
 	CMD4(CCC_Float, "mp_fire_range_cap", &g_mp_fire_range_cap, 10.f, 2000.f);
+#endif
 	CMD4(CCC_Float, "mp_walk_speed", &g_mp_walk_speed, 0.5f, 100.f);
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	extern float g_mp_max_speed, g_mp_teleport_limit;
 	CMD4(CCC_Float, "mp_max_speed", &g_mp_max_speed, 1.f, 100.f);
 	CMD4(CCC_Float, "mp_teleport_limit", &g_mp_teleport_limit, 1.f, 1000.f);
+#endif
 	CMD1(CCC_MpConnect, "mp_connect");
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	CMD4(CCC_Float, "mp_rep_radius", &g_mp_rep_radius, 20.f, 1000.f);
 	CMD4(CCC_Integer, "mp_rep_hz", &g_mp_rep_hz, 1, 30);
 	CMD4(CCC_Integer, "mp_spawn_per_tick", &g_mp_spawn_per_tick, 1, 10000);
+#endif
 	CMD4(CCC_Integer, "mp_anim_fix", &g_mp_anim_fix, 0, 1);
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	CMD4(CCC_Float, "mp_avatar_radius", &g_mp_avatar_radius, 20.f, 1000.f);
 	CMD4(CCC_Float, "mp_item_radius", &g_mp_item_radius, 10.f, 500.f);
+#endif
 	CMD1(CCC_MpNetStat, "mp_netstat");
 	CMD1(CCC_MpCam, "mp_cam");
 	CMD1(CCC_MpAnimLog, "mp_animlog");
 	CMD4(CCC_Integer, "mp_follow", &g_mp_follow, 0, 65535);
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	CMD2(CCC_MpEntityOp, "mp_kill", 0);
 	CMD2(CCC_MpEntityOp, "mp_release", 1);
 	CMD2(CCC_MpPlayer, "mp_player_add", 0);
 	CMD2(CCC_MpPlayer, "mp_player_move", 1);
 	CMD2(CCC_MpPlayer, "mp_player_remove", 2);
 	CMD2(CCC_MpPlayer, "mp_player_status", 3);
+#endif
 
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	CMD1(CCC_ALifeProcessTime, "al_process_time"); // set process time
 	CMD1(CCC_ALifeObjectsPerUpdate, "al_objects_per_update"); // set process time
+#endif
 
 	CMD3(CCC_Mask, "hud_weapon", &psHUD_Flags, HUD_WEAPON);
 	CMD3(CCC_Mask, "hud_info", &psHUD_Flags, HUD_INFO);
@@ -3157,7 +3187,9 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "ph_tri_clear_disable_count", &ph_console::ph_tri_clear_disable_count, 0, 255);
 	CMD4(CCC_FloatBlock, "ph_tri_query_ex_aabb_rate", &ph_console::ph_tri_query_ex_aabb_rate, 1.01f, 3.f);
 	CMD3(CCC_Mask, "g_no_clip", &psActorFlags, AF_NO_CLIP);
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	CMD1(CCC_JumpToLevel, "jump_to_level");
+#endif
 	CMD3(CCC_Mask, "g_god", &psActorFlags, AF_GODMODE);
 	CMD3(CCC_Mask, "g_unlimitedammo", &psActorFlags, AF_UNLIMITEDAMMO);
 	CMD1(CCC_Script, "run_script");
@@ -3170,7 +3202,9 @@ void CCC_RegisterCommands()
 #ifdef MASTER_GOLD
 	if (0 != strstr(Core.Params, "-dbg"))
 	{
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 		CMD1(CCC_JumpToLevel, "jump_to_level");
+#endif
 		CMD3(CCC_Mask, "g_god", &psActorFlags, AF_GODMODE);
 		CMD3(CCC_Mask, "g_unlimitedammo", &psActorFlags, AF_UNLIMITEDAMMO);
 		CMD1(CCC_Script, "run_script");
@@ -3707,7 +3741,9 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "hanging_lamp_ignore_match_configuration", &alifeObjectHangingLampIgnoreMatchConfiguration, 0, 1);
 
     // Ignore "Specified story object is already in the Story registry!: error
+#if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
     CMD4(CCC_Integer, "duplicate_story_id_crash", &duplicate_story_id_crash, 0, 1);
+#endif
 
 	// Poltergeists spawn corpses on death
 	CMD4(CCC_Integer, "poltergeist_spawn_corpse_on_death", &poltergeist_spawn_corpse_on_death, 0, 1);

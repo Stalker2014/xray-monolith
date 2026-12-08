@@ -18,6 +18,7 @@ void CSE_ALifeObject::spawn_supplies()
 
 void CSE_ALifeObject::spawn_supplies(LPCSTR ini_string)
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	if (!ini_string)
 		return;
 
@@ -203,6 +204,7 @@ void CSE_ALifeObject::spawn_supplies(LPCSTR ini_string)
 			}
 		}
 	}
+#endif
 }
 
 bool CSE_ALifeObject::keep_saved_data_anyway() const

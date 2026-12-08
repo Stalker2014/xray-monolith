@@ -503,12 +503,14 @@ void CBaseMonster::settings_overrides()
 
 void CBaseMonster::on_before_sell(CInventoryItem* item)
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	// since there can be only single item in the monster inventory
 	CSE_Abstract* object = Level().Server->game->get_entity_from_eid(item->object().ID());
 	VERIFY(object);
 	CSE_ALifeObject* alife_object = smart_cast<CSE_ALifeObject*>(object);
 	if (alife_object)
 		alife_object->m_flags.set(CSE_ALifeObject::flCanSave,TRUE);
+#endif
 }
 
 void CBaseMonster::load_critical_wound_bones()

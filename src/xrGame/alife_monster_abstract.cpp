@@ -47,13 +47,16 @@ void CSE_ALifeMonsterAbstract::on_unregister()
 	inherited1::on_unregister();
 	RELATION_REGISTRY().ClearRelations(ID);
 	brain().on_unregister();
+#if !MP_CLIENT_BUILD // server-only: group registry
 	if (m_group_id != 0xffff)
 		ai().alife().groups().object(m_group_id).unregister_member(ID);
+#endif
 }
 
 
 void CSE_ALifeMonsterAbstract::update()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	if (!bfActive())
 		return;
 
@@ -141,6 +144,7 @@ void CSE_ALifeMonsterAbstract::update()
 		}
 		m_tTimeID					= ai().alife().time_manager().game_time();
 	/**/
+#endif
 }
 
 void CSE_ALifeMonsterAbstract::on_location_change() const
@@ -200,6 +204,7 @@ CSE_ALifeDynamicObject* CSE_ALifeMonsterAbstract::tpfGetBestDetector()
 
 void CSE_ALifeMonsterAbstract::vfCheckForPopulationChanges()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	CSE_ALifeGroupAbstract* l_tpALifeGroupAbstract = smart_cast<CSE_ALifeGroupAbstract*>(this);
 	if (!l_tpALifeGroupAbstract || !bfActive() || m_bOnline)
 		return;
@@ -231,6 +236,7 @@ void CSE_ALifeMonsterAbstract::vfCheckForPopulationChanges()
 			}
 		}
 	}
+#endif
 }
 
 Fvector CSE_ALifeMonsterAbstract::draw_level_position() const

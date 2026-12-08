@@ -138,7 +138,7 @@ void CHW::SelectAdapterAndOutput(HMONITOR hTargetMonitor)
 // mp: headless workers on GPU-less servers use the WARP software rasterizer (-mp_warp, implied by -mp_norender)
 static bool mp_use_warp()
 {
-#ifdef USE_DX11
+#if defined(USE_DX11) && !MP_CLIENT_BUILD // WARP is a worker-only option: the client flavour never selects it
     return strstr(Core.Params, "-headless") && (strstr(Core.Params, "-mp_warp") || strstr(Core.Params, "-mp_norender"));
 #else
     return false; // DX10 path unsupported

@@ -291,3 +291,6 @@ void CPHUpdateObject::Deactivate()
 	ph_world->RemoveUpdateObject(this);
 	b_activated = false;
 }
+
+// Non-LTCG links (toolsuild-engine.ps1 -Mp Client) left this inline ctor unreferenced-but-needed (CPHWorld::RemoveUpdateObject callers); force one out-of-line copy.
+template class CPHItemList<CPHUpdateObject>;

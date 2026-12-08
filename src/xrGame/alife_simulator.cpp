@@ -21,7 +21,7 @@
 #	include "moving_objects.h"
 #endif // DEBUG
 
-LPCSTR alife_section = "alife";
+extern LPCSTR alife_section; // moved to mp_shared.cpp (defined for every flavour)
 
 extern void destroy_lua_wpn_params();
 
@@ -142,14 +142,4 @@ IReader const* CALifeSimulator::get_config(shared_str config) const
 	return m_configs_lru.front().second;
 }
 
-namespace detail
-{
-	bool object_exists_in_alife_registry(u32 id)
-	{
-		if (ai().get_alife())
-		{
-			return ai().alife().objects().object((ALife::_OBJECT_ID)id, true) != 0;
-		}
-		return false;
-	}
-} // detail
+// detail::object_exists_in_alife_registry lives in mp_shared.cpp (monster state managers and the UI call it on every flavour)

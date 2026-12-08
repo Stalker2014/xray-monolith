@@ -245,10 +245,12 @@ bool CLevel::net_start5()
 		Game().local_player->net_Export(NP, TRUE);
 		Send(NP, net_flags(TRUE,TRUE));
 
+#if !MP_CLIENT_BUILD
 		if (OnClient() && Server)
 		{
 			Server->SLS_Clear();
 		};
+#endif
 	};
 	return true;
 }

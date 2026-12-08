@@ -2581,6 +2581,7 @@
     <ClCompile Include="alife_online_offline_group.cpp" />
     <ClCompile Include="alife_online_offline_group_brain.cpp" />
     <ClCompile Include="alife_registry_container.cpp" />
+    <ClCompile Include="mp_shared.cpp" />
     <ClCompile Include="alife_schedule_registry.cpp" />
     <ClCompile Include="alife_simulator.cpp">
       <PrecompiledHeaderFile>pch_script.h</PrecompiledHeaderFile>

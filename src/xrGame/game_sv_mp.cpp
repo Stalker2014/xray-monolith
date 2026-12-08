@@ -39,7 +39,7 @@ BOOL g_sv_mp_save_proxy_screenshots = FALSE;
 BOOL g_sv_mp_save_proxy_configs = FALSE;
 //-----------------------------------------------------------------
 u32 g_sv_adm_menu_ban_time = 1;
-int g_sv_adm_menu_ping_limit = 25;
+extern int g_sv_adm_menu_ping_limit; // moved to mp_shared.cpp (defined for every flavour)
 //-----------------------------------------------------------------
 
 extern xr_token round_end_result_str[];
