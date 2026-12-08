@@ -392,11 +392,13 @@ void CBaseMonster::UpdateCL()
 		if (Device.dwTimeGlobal - lt >= 1000)
 		{
 			auto& lp = s_lp[ID()];
+			const float trav = atan2f(Position().x - lp.first.x, Position().z - lp.first.z); // travel heading (X-Ray heading: atan2(x, z))
+			float fx, fy; Fvector fk = XFORM().k; fk.getHP(fx, fy);
 			const float spd = lt && Device.dwTimeGlobal > lp.second ? Position().distance_to(lp.first) / (float(Device.dwTimeGlobal - lp.second) / 1000.f) : 0.f;
 			lp.first = Position();
 			lp.second = Device.dwTimeGlobal;
 			lt = Device.dwTimeGlobal;
-			Msg("[mp] cl monster id=%u %s action=%d anim=%d idx=%d speed=%.2f animspd=%.2f yaw=%.2f queue=%u", ID(), cName().c_str(), (int)anim().m_tAction, (int)anim().GetCurAnim(), (int)anim().cur_anim_info().index, spd, q.q.empty() ? 0.f : q.q.front().spd / 50.f, NET_Last.o_model, (u32)q.q.size());
+			Msg("[mp] cl monster id=%u %s action=%d anim=%d idx=%d speed=%.2f animspd=%.2f yaw=%.2f facing=%.2f travel=%.2f queue=%u", ID(), cName().c_str(), (int)anim().m_tAction, (int)anim().GetCurAnim(), (int)anim().cur_anim_info().index, spd, q.q.empty() ? 0.f : q.q.front().spd / 50.f, NET_Last.o_model, fx, trav, (u32)q.q.size());
 		}
 	}
 	else if (!MP_MIRROR() && Local())

@@ -261,5 +261,9 @@ private:
 	u32 m_override_animation_index; // used if != -1
 	EMotionAnim m_override_animation; // used if != eAnimUndefined
 	bool m_mp_replica = false; // a replicated clip is playing: skip the path/velocity driven selection
+	void mp_locomotion(); // mp: stock accel_chain_get fed with the measured speed, see control_animation_base_update.cpp
+	Fvector m_mp_lastpos = {0, 0, 0};
+	u32 m_mp_lastt = 0;
+	float m_mp_actual = -1.f; // smoothed horizontal speed of the interpolated position (m/s), -1 = no sample yet
 	float m_mp_speed = -1.f; // mp: replicated clip speed scale of the worker (-1 = natural); applied instead of SelectVelocities
 };

@@ -1094,15 +1094,23 @@ void CAI_Stalker::UpdateCL()
 		an.t = Device.dwTimeGlobal;
 		const float vel_heading = vel.magnitude() > 0.4f ? atan2f(vel.x, vel.z) : 0.f;
 		inherited::UpdateCL();
+		if (g_Alive() && !animation_movement_controlled())
+		{
+			// mp: the replicated body yaw is the travel heading atan2(x, z) (same as for monsters, whose XFORM is rotateY(o_model)).
+			// The stalker path left XFORM mirrored (getH == +o_model instead of -o_model): stalkers walked tail-first. Apply rotateY.
+			const Fvector P = Position();
+			XFORM().rotateY(NET_Last.o_model);
+			XFORM().translate_over(P);
+		}
 		m_pPhysics_support->in_UpdateCL();
 
 		u32& t = s_mp_st_log[ID()];
 		if (Device.dwTimeGlobal - t >= 1000)
 		{
 			t = Device.dwTimeGlobal;
-			Msg("[mp] cl stalker id=%u %s pos=(%.2f,%.2f,%.2f) health=%.2f alive=%d net_queue=%u ts=%u nt=%u body_yaw=%.2f vel_heading=%.2f speed=%.2f mtype=%d mental=%d legs_dir=%d", ID(), cName().c_str(),
+			Msg("[mp] cl stalker id=%u %s pos=(%.2f,%.2f,%.2f) health=%.2f alive=%d net_queue=%u ts=%u nt=%u body_yaw=%.2f vel_heading=%.2f speed=%.2f mtype=%d mental=%d legs_dir=%d facing=%.2f", ID(), cName().c_str(),
 			    Position().x, Position().y, Position().z, GetfHealth(), g_Alive() ? 1 : 0, (u32)NET.size(), Level().timeServer(), NET.empty() ? 0u : NET.back().dwTimeStamp,
-			    NET_Last.o_model, vel_heading, an.speed, (int)movement().movement_type(), (int)movement().mental_state(), (int)animation().legs_direction_dbg());
+			    NET_Last.o_model, vel_heading, an.speed, (int)movement().movement_type(), (int)movement().mental_state(), (int)animation().legs_direction_dbg(), XFORM().k.getH());
 		}
 		return;
 	}

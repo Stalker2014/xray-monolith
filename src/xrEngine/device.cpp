@@ -404,6 +404,19 @@ void mt_FreezeThread(void *ptr) {
 #include "../xrCore/mp_systime.h"
 
 // mp: ops/test hook, run console commands from mp_cmd.txt (cwd) then delete it. Headless workers and mirror clients.
+// mp: "mp_burst N dt" (mp_cmd.txt): N screenshots dt seconds apart (contact sheet evidence)
+static int s_burst_left = 0;
+static float s_burst_dt = 0.25f;
+static double s_burst_next = 0;
+static void mp_burst_tick()
+{
+	if (s_burst_left <= 0) return;
+	const double t = double(Device.dwTimeGlobal) / 1000.0;
+	if (t < s_burst_next) return;
+	s_burst_next = t + s_burst_dt;
+	--s_burst_left;
+	Device.Screenshot();
+}
 static void mp_run_cmd_file()
 {
 	FILE* f = fopen("mp_cmd.txt", "r");
@@ -421,7 +434,8 @@ static void mp_run_cmd_file()
 	for (auto& c : cmds)
 	{
 		Msg("[mp] exec: %s", c.c_str());
-		if (c == "shot") Device.Screenshot(); // mp: client-side verification screenshot
+		if (c.compare(0, 9, "mp_burst ") == 0) { int n = 0; float dt = 0.25f; if (sscanf(c.c_str() + 9, "%d %f", &n, &dt) >= 1) { s_burst_left = n; s_burst_dt = dt; s_burst_next = 0; } }
+		else if (c == "shot") Device.Screenshot(); // mp: client-side verification screenshot
 		else
 			Console->Execute(c.c_str());
 	}
@@ -436,6 +450,7 @@ void CRenderDevice::on_idle()
 	if (s_headless && IsWindowVisible(m_hWnd))
 		ShowWindow(m_hWnd, SW_HIDE);
 
+	if (MP_MIRROR()) mp_burst_tick();
 	if (MP_MIRROR() && g_pGameLevel && dwFrame % 30 == 0) mp_run_cmd_file();
 
 	// mp: headless fixed-rate tick limiter (-tick <hz>, default 30) + work-time metrics + heartbeat.
@@ -504,6 +519,7 @@ void CRenderDevice::on_idle()
 		}
 		s_frame_start = now;
 
+		mp_burst_tick();
 		// mp: ops/test hook, once a second run console commands from mp_cmd.txt (cwd), then delete it
 		if (g_pGameLevel && dwFrame % s_hz == 0)
 		{
