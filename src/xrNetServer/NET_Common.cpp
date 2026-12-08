@@ -199,6 +199,8 @@ MultipacketReciever::RecievePacket(const void* packet_data, u32 packet_sz, u32 p
 	MultipacketHeader* header = (MultipacketHeader*)packet_data;
 	u8 data[MaxMultipacketSize];
 
+	if (packet_sz <= sizeof(MultipacketHeader) || header->unpacked_size > sizeof(data))
+		return;
 	if (header->tag != NET_TAG_MERGED && header->tag != NET_TAG_NONMERGED)
 		return;
 
@@ -238,6 +240,9 @@ MultipacketReciever::RecievePacket(const void* packet_data, u32 packet_sz, u32 p
 		u32 size = (is_multi_packet)
 			           ? u32(*((u16*)dat))
 			           : header->unpacked_size;
+
+		if (processed_sz + ((is_multi_packet) ? sizeof(u16) : 0) + size > header->unpacked_size)
+			return; // corrupt/hostile sizes: stay inside the decompressed buffer
 
 		if (is_multi_packet)
 			dat += sizeof(u16);
