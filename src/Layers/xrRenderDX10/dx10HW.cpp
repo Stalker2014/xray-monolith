@@ -135,6 +135,16 @@ void CHW::SelectAdapterAndOutput(HMONITOR hTargetMonitor)
 }
 #endif
 
+// mp: headless workers on GPU-less servers use the WARP software rasterizer (-mp_warp, implied by -mp_norender)
+static bool mp_use_warp()
+{
+#ifdef USE_DX11
+    return strstr(Core.Params, "-headless") && (strstr(Core.Params, "-mp_warp") || strstr(Core.Params, "-mp_norender"));
+#else
+    return false; // DX10 path unsupported
+#endif
+}
+
 void CHW::CreateD3D()
 {
     /*	Partially implemented dynamic load
@@ -173,7 +183,7 @@ void CHW::CreateD3D()
     // If it is present, override default settings
     UINT i = 0;
 #if defined(USE_DX11)
-    while (m_pFactory->EnumAdapters1(i, &m_pAdapter) != DXGI_ERROR_NOT_FOUND)
+    while (!mp_use_warp() && m_pFactory->EnumAdapters1(i, &m_pAdapter) != DXGI_ERROR_NOT_FOUND)
 #elif defined(USE_DX10)
     while (pFactory->EnumAdapters(i, &m_pAdapter) != DXGI_ERROR_NOT_FOUND)
 #endif
@@ -195,6 +205,15 @@ void CHW::CreateD3D()
     }
 #endif	//	MASTER_GOLD
 
+#ifdef USE_DX11
+    if (mp_use_warp()) {
+        // WARP adapter has no outputs (m_pOutput stays null; only needed for fullscreen)
+        IDXGIFactory4* factory4 = nullptr;
+        R_CHK(m_pFactory->QueryInterface(&factory4));
+        R_CHK(factory4->EnumWarpAdapter(IID_PPV_ARGS(&m_pAdapter)));
+        _RELEASE(factory4);
+    } else
+#endif
     if (!m_pAdapter) {
 #if defined(USE_DX11)
         SelectAdapterAndOutput(MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTOPRIMARY));
@@ -565,8 +584,8 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
     ID3D11Device* device;
     ID3D11DeviceContext* context;
     R_CHK(D3D11CreateDevice(
-        nullptr,
-        D3D_DRIVER_TYPE_HARDWARE,
+        mp_use_warp() ? (IDXGIAdapter*)m_pAdapter : nullptr,
+        mp_use_warp() ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE,
         nullptr,
         create_device_flags,
         pFeatureLevels,
@@ -1368,18 +1387,18 @@ void fill_vid_mode_list(CHW* _hw)
 	xr_vector<LPCSTR> _tmp;
     xr_vector<DXGI_MODE_DESC> modes;
 
-    VERIFY(_hw->m_pOutput);
-
 	UINT num = 0;
 	DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	UINT flags = 0;
 
+    if (_hw->m_pOutput) { // mp: null on the WARP adapter (headless worker) -> empty mode list
     // Get the number of display modes available
 	_hw->m_pOutput->GetDisplayModeList(format, flags, &num, 0);
 
     // Get the list of display modes
 	modes.resize(num);
 	_hw->m_pOutput->GetDisplayModeList(format, flags, &num, &modes.front());
+    }
 
 	for (u32 i = 0; i < num; ++i)
 	{

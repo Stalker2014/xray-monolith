@@ -586,25 +586,9 @@ public:
 };
 
 
-// mp: replicator interest point / radius (worker) and mp_connect <ip[:port]> (mirror client)
-extern Fvector g_mp_interest;
-extern BOOL g_mp_interest_set;
+// mp: replicator radius (worker) and mp_connect <ip[:port]> (mirror client)
 extern float g_mp_rep_radius;
 extern int g_mp_rep_hz;
-class CCC_MpInterest : public IConsole_Command
-{
-public:
-	CCC_MpInterest(LPCSTR N) : IConsole_Command(N) {}
-	virtual void Execute(LPCSTR args)
-	{
-		Fvector v;
-		if (!xr_strcmp(args, "off")) { g_mp_interest_set = FALSE; Log("[mp] interest = ghost actor"); return; }
-		if (sscanf(args, "%f %f %f", &v.x, &v.y, &v.z) != 3) { Log("!usage: mp_interest x y z | off"); return; }
-		g_mp_interest = v;
-		g_mp_interest_set = TRUE;
-		Msg("[mp] interest=%.1f,%.1f,%.1f", v.x, v.y, v.z);
-	}
-};
 class CCC_MpConnect : public IConsole_Command
 {
 public:
@@ -705,6 +689,69 @@ void mp_avatar_status()
 	}
 }
 
+// mp: avatar API, used by mp_player_* and by the replicator (one avatar per remote client). Main thread only.
+bool mp_avatar_add(u32 pid, Fvector v, Fvector* out)
+{
+	CALifeSimulator* sim = const_cast<CALifeSimulator*>(ai().get_alife());
+	if (!sim || sim->m_avatars.find(pid) != sim->m_avatars.end()) return false;
+	u32 lvid = ai().level_graph().vertex(u32(-1), v);
+	v.y = ai().level_graph().vertex_plane_y(lvid, v.x, v.z) + 0.2f; // snap to the AI map so a bad y cannot drop the avatar
+	GameGraph::_GRAPH_ID gvid = ai().cross_table().vertex(lvid).game_vertex_id();
+	CSE_Abstract* e = sim->spawn_item("mp_avatar", v, lvid, gvid, ALife::_OBJECT_ID(-1));
+	if (!e) return false;
+	sim->m_avatars[pid] = CALifeSimulator::mp_avatar_t{ e->ID, v };
+	Msg("[mp] player_add id=%u entity=%u pos=%.1f,%.1f,%.1f avatars=%u", pid, e->ID, v.x, v.y, v.z, (u32)sim->m_avatars.size());
+	if (out) *out = v;
+	return true;
+}
+
+bool mp_avatar_move(u32 pid, Fvector v, Fvector* out)
+{
+	CALifeSimulator* sim = const_cast<CALifeSimulator*>(ai().get_alife());
+	if (!sim) return false;
+	auto it = sim->m_avatars.find(pid);
+	if (it == sim->m_avatars.end()) return false;
+	CSE_ALifeDynamicObject* obj = ai().alife().objects().object(it->second.id, true);
+	u32 lvid = ai().level_graph().vertex(u32(-1), v);
+	v.y = ai().level_graph().vertex_plane_y(lvid, v.x, v.z) + 0.2f;
+	it->second.pos = v;
+	if (obj)
+	{
+		GameGraph::_GRAPH_ID gvid = ai().cross_table().vertex(lvid).game_vertex_id();
+		if (gvid != obj->m_tGraphID) sim->graph().change(obj, obj->m_tGraphID, gvid);
+		obj->m_tNodeID = lvid;
+		obj->o_Position = v;
+	}
+	mp_place_avatar_client(it->second.id, v);
+	if (out) *out = v;
+	return true;
+}
+
+void mp_avatar_remove(u32 pid)
+{
+	CALifeSimulator* sim = const_cast<CALifeSimulator*>(ai().get_alife());
+	if (!sim) return;
+	auto it = sim->m_avatars.find(pid);
+	if (it == sim->m_avatars.end()) return;
+	ALife::_OBJECT_ID eid = it->second.id;
+	CSE_ALifeDynamicObject* obj = ai().alife().objects().object(eid, true);
+	sim->m_avatars.erase(it);
+	if (obj)
+	{
+		if (!obj->m_bOnline) sim->release(obj, true);
+		else
+		{
+			NET_Packet packet;
+			packet.w_begin(M_EVENT);
+			packet.w_u32(Level().timeServer());
+			packet.w_u16(GE_DESTROY);
+			packet.w_u16(eid);
+			Level().Send(packet, net_flags(TRUE, TRUE));
+		}
+	}
+	Msg("[mp] player_remove id=%u entity=%u avatars=%u", pid, eid, (u32)sim->m_avatars.size());
+}
+
 class CCC_MpPlayer : public IConsole_Command
 {
 	int m_mode; // 0 add, 1 move, 2 remove, 3 status
@@ -713,59 +760,43 @@ public:
 	virtual void Execute(LPCSTR args)
 	{
 		if (!g_mp_headless || !ai().get_alife()) { Log("!mp player: headless alife only"); return; }
-		CALifeSimulator* sim = const_cast<CALifeSimulator*>(ai().get_alife());
 		if (m_mode == 3) { mp_avatar_status(); return; }
 		u32 pid = 0; Fvector v = {0, 0, 0};
 		int n = sscanf(args, "%u %f %f %f", &pid, &v.x, &v.y, &v.z);
 		if (n < (m_mode == 2 ? 1 : 4)) { Log("!usage: <id> x y z"); return; }
-		auto it = sim->m_avatars.find(pid);
-		if (m_mode == 0)
-		{
-			if (it != sim->m_avatars.end()) { Log("!mp player: id exists"); return; }
-			u32 lvid = ai().level_graph().vertex(u32(-1), v);
-			v.y = ai().level_graph().vertex_plane_y(lvid, v.x, v.z) + 0.2f; // snap to the AI map so a bad y cannot drop the avatar
-			GameGraph::_GRAPH_ID gvid = ai().cross_table().vertex(lvid).game_vertex_id();
-			CSE_Abstract* e = sim->spawn_item("mp_avatar", v, lvid, gvid, ALife::_OBJECT_ID(-1));
-			if (!e) { Log("!mp player: spawn failed"); return; }
-			sim->m_avatars[pid] = CALifeSimulator::mp_avatar_t{ e->ID, v };
-			Msg("[mp] player_add id=%u entity=%u pos=%.1f,%.1f,%.1f avatars=%u", pid, e->ID, v.x, v.y, v.z, (u32)sim->m_avatars.size());
-			return;
-		}
-		if (it == sim->m_avatars.end()) { Log("!mp player: unknown id"); return; }
-		CSE_ALifeDynamicObject* obj = ai().alife().objects().object(it->second.id, true);
-		if (m_mode == 1)
-		{
-			u32 lvid = ai().level_graph().vertex(u32(-1), v);
-			v.y = ai().level_graph().vertex_plane_y(lvid, v.x, v.z) + 0.2f;
-			it->second.pos = v;
-			if (obj)
-			{
-				GameGraph::_GRAPH_ID gvid = ai().cross_table().vertex(lvid).game_vertex_id();
-				if (gvid != obj->m_tGraphID) sim->graph().change(obj, obj->m_tGraphID, gvid);
-				obj->m_tNodeID = lvid;
-				obj->o_Position = v;
-			}
-			mp_place_avatar_client(it->second.id, v);
-			Msg("[mp] player_move id=%u pos=%.1f,%.1f,%.1f", pid, v.x, v.y, v.z);
-			return;
-		}
-		// remove
-		ALife::_OBJECT_ID eid = it->second.id;
-		sim->m_avatars.erase(it);
-		if (obj)
-		{
-			if (!obj->m_bOnline) sim->release(obj, true);
-			else
-			{
-				NET_Packet packet;
-				packet.w_begin(M_EVENT);
-				packet.w_u32(Level().timeServer());
-				packet.w_u16(GE_DESTROY);
-				packet.w_u16(eid);
-				Level().Send(packet, net_flags(TRUE, TRUE));
-			}
-		}
-		Msg("[mp] player_remove id=%u entity=%u avatars=%u", pid, eid, (u32)sim->m_avatars.size());
+		if (m_mode == 0) { if (!mp_avatar_add(pid, v, nullptr)) Log("!mp player: id exists or spawn failed"); }
+		else if (m_mode == 1) { if (mp_avatar_move(pid, v, &v)) Msg("[mp] player_move id=%u pos=%.1f,%.1f,%.1f", pid, v.x, v.y, v.z); else Log("!mp player: unknown id"); }
+		else mp_avatar_remove(pid);
+	}
+};
+
+// mp: mirror client side. mp_move x y z = one raw move request; mp_goto x y z = walk there at mp_walk_speed, requesting at 10 Hz; mp_stop.
+Fvector g_mp_avatar_pos = {0, 0, 0}; // last authoritative position echoed by the worker (M_MP_AVATAR)
+BOOL g_mp_avatar_known = FALSE;
+Fvector g_mp_goal = {0, 0, 0};
+BOOL g_mp_goal_set = FALSE;
+float g_mp_walk_speed = 8.f;
+void mp_send_move(const Fvector& v)
+{
+	NET_Packet P;
+	P.w_begin(M_MP_MOVE);
+	P.w_vec3(v);
+	Level().Send(P, net_flags(TRUE, TRUE));
+	Level().Flush_Send_Buffer(); // ClientSend (which normally flushes) returns early on a mirror
+}
+class CCC_MpMove : public IConsole_Command
+{
+	int m_mode; // 0 move, 1 goto, 2 stop
+public:
+	CCC_MpMove(LPCSTR N, int mode) : IConsole_Command(N), m_mode(mode) { bEmptyArgsHandled = (mode == 2); }
+	virtual void Execute(LPCSTR args)
+	{
+		if (!MP_MIRROR()) { Log("!mp move: mirror client only"); return; }
+		Fvector v = {0, 0, 0};
+		if (m_mode == 2) { g_mp_goal_set = FALSE; Log("[mp] stop"); return; }
+		if (sscanf(args, "%f %f %f", &v.x, &v.y, &v.z) != 3) { Log("!usage: x y z"); return; }
+		if (m_mode == 0) { Msg("[mp] cl move request %.1f,%.1f,%.1f", v.x, v.y, v.z); mp_send_move(v); }
+		else { g_mp_goal = v; g_mp_goal_set = TRUE; Msg("[mp] cl goto %.1f,%.1f,%.1f", v.x, v.y, v.z); }
 	}
 };
 
@@ -2791,7 +2822,13 @@ void CCC_RegisterCommands()
 	CMD2(CCC_MpAnchor, "mp_anchor_set", 0);
 	CMD2(CCC_MpAnchor, "mp_anchor_add", 1);
 	CMD2(CCC_MpAnchor, "mp_anchor_clear", 2);
-	CMD1(CCC_MpInterest, "mp_interest");
+	CMD2(CCC_MpMove, "mp_move", 0);
+	CMD2(CCC_MpMove, "mp_goto", 1);
+	CMD2(CCC_MpMove, "mp_stop", 2);
+	CMD4(CCC_Float, "mp_walk_speed", &g_mp_walk_speed, 0.5f, 100.f);
+	extern float g_mp_max_speed, g_mp_teleport_limit;
+	CMD4(CCC_Float, "mp_max_speed", &g_mp_max_speed, 1.f, 100.f);
+	CMD4(CCC_Float, "mp_teleport_limit", &g_mp_teleport_limit, 1.f, 1000.f);
 	CMD1(CCC_MpConnect, "mp_connect");
 	CMD4(CCC_Float, "mp_rep_radius", &g_mp_rep_radius, 20.f, 1000.f);
 	CMD4(CCC_Integer, "mp_rep_hz", &g_mp_rep_hz, 1, 30);

@@ -1020,9 +1020,27 @@ void CLevel::OnFrame()
 #endif
 	if (MP_MIRROR())
 	{
-		// mp: no actor, so drive the camera ourselves. Look at mp_interest if set, else the first replicated stalker. No rendering state is touched on the server.
-		extern Fvector g_mp_interest; extern BOOL g_mp_interest_set;
-		Fvector at = g_mp_interest; BOOL have = g_mp_interest_set;
+		// mp: no actor, so drive the camera ourselves. Follow our avatar as echoed by the worker (until the first echo: the first replicated stalker).
+		extern Fvector g_mp_avatar_pos, g_mp_goal; extern BOOL g_mp_avatar_known, g_mp_goal_set; extern float g_mp_walk_speed;
+		extern void mp_send_move(const Fvector&);
+		Fvector at = g_mp_avatar_pos; BOOL have = g_mp_avatar_known;
+		{
+			// 10 Hz walk: request a step from the authoritative position toward the goal; the worker clamps and echoes
+			static u32 s_move_t = 0;
+			if (g_mp_goal_set && g_mp_avatar_known && Device.dwTimeGlobal - s_move_t >= 100)
+			{
+				s_move_t = Device.dwTimeGlobal;
+				Fvector d = {g_mp_goal.x - g_mp_avatar_pos.x, 0.f, g_mp_goal.z - g_mp_avatar_pos.z};
+				float dist = d.magnitude(), step = g_mp_walk_speed * 0.1f;
+				if (dist <= 0.5f) { g_mp_goal_set = FALSE; Msg("[mp] cl goto reached"); }
+				else
+				{
+					d.mul(_min(step, dist) / dist);
+					Fvector req = {g_mp_avatar_pos.x + d.x, g_mp_avatar_pos.y, g_mp_avatar_pos.z + d.z};
+					mp_send_move(req);
+				}
+			}
+		}
 		for (u32 i = 0; !have && i < Objects.o_count(); ++i)
 			if (CAI_Stalker* st = smart_cast<CAI_Stalker*>(Objects.o_get_by_iterator(i))) { at = st->Position(); have = TRUE; }
 		Fvector pos = at, dir = {0, -0.3f, 1.f}, nrm = {0, 1.f, 0};

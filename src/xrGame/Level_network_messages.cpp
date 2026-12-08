@@ -132,6 +132,14 @@ void CLevel::ClientReceive()
 				};
 			}
 			break;
+		case M_MP_AVATAR:
+			{
+				extern Fvector g_mp_avatar_pos;
+				extern BOOL g_mp_avatar_known;
+				P->r_vec3(g_mp_avatar_pos);
+				g_mp_avatar_known = TRUE;
+			}
+			break;
 		case M_UPDATE:
 			{
 				game->net_import_update(*P);
