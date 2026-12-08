@@ -1040,6 +1040,7 @@ void CAI_Stalker::destroy_anim_mov_ctrl()
 xr_atomic_u32 g_prof_stalker_updates = 0;
 #endif
 
+int g_mp_animlog_id = -1; u32 g_mp_animlog_until = 0;
 int g_mp_anim_fix = 1; // mp: mirror derives stalker legs animation state from interpolated speed (0 = stock, for before/after)
 
 void CAI_Stalker::UpdateCL()
@@ -1090,6 +1091,7 @@ void CAI_Stalker::UpdateCL()
 			XFORM().translate_over(P);
 		}
 		m_pPhysics_support->in_UpdateCL();
+		{ extern int g_mp_animlog_id; extern u32 g_mp_animlog_until; if ((int)ID() == g_mp_animlog_id && Device.dwTimeGlobal < g_mp_animlog_until) animation().mp_log(); }
 
 		u32& t = s_mp_st_log[ID()];
 		if (Device.dwTimeGlobal - t >= 1000)

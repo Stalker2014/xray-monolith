@@ -8,6 +8,7 @@
 
 #include "stdafx.h"
 #include "stalker_animation_manager.h"
+#include "../xrCore/mp_systime.h"
 #include "ai/stalker/ai_stalker.h"
 #include "stalker_animation_data_storage.h"
 #include "stalker_animation_data.h"
@@ -133,6 +134,11 @@ bool CStalkerAnimationManager::standing() const
 {
 	CAI_Stalker& obj = object();
 	stalker_movement_manager_smart_cover& movement = obj.movement();
+
+	// mp: a replica has no physics-controlled speed (movement manager m_speed stays 0), which made it permanently "standing"
+	// (idle clip while the body slid). Use the replicated worker movement type instead.
+	if (MP_MIRROR())
+		return (eMovementTypeStand == movement.movement_type());
 
 	if (movement.speed(obj.character_physics_support()->movement()) < EPS_L)
 		return (true);
