@@ -2,16 +2,25 @@
 // mpnet (authenticated, encrypted UDP) as an alternative transport under IPureServer / IPureClient.
 // Selected at runtime with `-mp_transport udp`; DirectPlay stays the default and is untouched.
 // Server:  -mp_listen <port> (default 27015)  -mp_key <file> (default mp_server.key, created if missing)
-//          -mp_allowlist <file> (default allowlist.txt, one hex Ed25519 public key per line, hot-reloaded)
+//          -mp_allowlist <file> (default allowlist.txt, one hex Ed25519 public key per line; polled once a second:
+//                                keys added are allowed, keys removed are revoked and kicked, no restart)
 //          -mp_open (no allowlist, test only)
+//          -mp_open_enroll (DEV ONLY: authenticated unknown keys are appended to the allowlist instead of refused)
+//          -mp_banfile <file> (default bans.txt: key bans and IP bans are appended here and re-applied at start)
 // Client:  -mp_identity <file> (default identity.key, created if missing)
-//          -mp_pin <hex> | -mp_pin_file <file> (server public key; none = trust on first use)
+//          -mp_pin <hex> | -mp_pin_file <file> (explicit server public key)
+//          -mp_known_servers <file> (default known_servers.txt, "host:port hexkey" per line; without an explicit pin the entry for
+//                                    host:port pins the server, a different key is a hard failure; first contact is trust on first
+//                                    use and writes the entry)
+//          -mp_require_pin (refuse servers that have neither an explicit pin nor a known_servers entry)
 // Relative files are resolved next to the exe. See docs/protocol.md for the wire format.
 //
 // Threading: each side runs one pump thread (mpnet is single threaded and needs update() >= 100 Hz).
 // mpnet callbacks only queue events under the transport lock; events are dispatched into the engine
 // (new_client, RecievePacket, client_Destroy) after the lock is released, so engine locks (csMessage)
 // can never be taken while the transport lock is held (no lock-order inversion).
+
+#include <string>
 
 class IPureServer;
 class IPureClient;
@@ -23,6 +32,12 @@ bool NetUdp_Enabled();
 bool NetUdp_ListenRequested();
 // non-zero while a UDP server/client transport is live (compressor uses it instead of psNET_direct_connect)
 extern int g_net_udp_active;
+
+// Level name + version of the running session. The server game code calls Set once the level is known (and again on level change);
+// mpnet delivers it to each UDP client on its system channel right after admission. The client game code calls Get (optionally waiting
+// up to wait_ms for it to arrive after connect). Replaces appending level/version to the connect result (see docs/protocol.md 10.1).
+void NetUdp_SetSessionInfo(const char* level, const char* version);
+bool NetUdp_GetSessionInfo(std::string& level, std::string& version, u32 wait_ms = 0);
 
 // Engine ClientIDs of UDP clients are kUdpIdBase + mpnet ClientId (the in-process local client is ID 1).
 const u32 kUdpIdBase = 0x10000;
