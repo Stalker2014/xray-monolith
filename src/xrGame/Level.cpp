@@ -699,7 +699,7 @@ void CLevel::ProcessSpawnEvents()
         }        
 
 		// If there is a parent of this object, check if its still in alife
-		if (parent_id != 0xffff)
+		if (parent_id != 0xffff && ai().get_alife()) // mp: a mirror has no A-Life
 		{
 			auto parent_obj = ai().alife().objects().object(parent_id);
 			if (!parent_obj || !parent_obj->m_bOnline)
@@ -824,7 +824,7 @@ void CLevel::ProcessGameEvents()
 							safe_insert(models, pSettings->r_string(section, "Predator_Visual"));
 						}*/
 
-						auto obj = ai().alife().objects().object(obj_id);
+						auto obj = ai().get_alife() ? ai().alife().objects().object(obj_id) : nullptr;
 
 						// Actual visual from alife object
 						if (obj && obj->visual())
@@ -854,7 +854,7 @@ void CLevel::ProcessGameEvents()
 						auto& E = data->E;
 						E.p = P;
 						E.id = obj_id;
-						E.hasAlifeObject = ai().alife().objects().object(obj_id, true) != nullptr;
+						E.hasAlifeObject = ai().get_alife() && ai().alife().objects().object(obj_id, true) != nullptr;
 
 						events_to_prefetch.push_back(E);
 						it++; // Move to next event
@@ -1005,6 +1005,8 @@ void CLevel::SkipMusicTrack()
 extern std::atomic<u32> g_prof_stalker_updates;
 extern std::atomic<u32> g_prof_binder_updates;
 #endif
+#include "xrEngine/CameraBase.h"
+#include "ai/stalker/ai_stalker.h"
 #include "../xrCore/mp_systime.h"
 void CLevel::OnFrame()
 {
@@ -1016,6 +1018,30 @@ void CLevel::OnFrame()
 #ifdef DEBUG
     DBG_RenderUpdate();
 #endif
+	if (MP_MIRROR())
+	{
+		// mp: no actor, so drive the camera ourselves. Look at mp_interest if set, else the first replicated stalker. No rendering state is touched on the server.
+		extern Fvector g_mp_interest; extern BOOL g_mp_interest_set;
+		Fvector at = g_mp_interest; BOOL have = g_mp_interest_set;
+		for (u32 i = 0; !have && i < Objects.o_count(); ++i)
+			if (CAI_Stalker* st = smart_cast<CAI_Stalker*>(Objects.o_get_by_iterator(i))) { at = st->Position(); have = TRUE; }
+		Fvector pos = at, dir = {0, -0.3f, 1.f}, nrm = {0, 1.f, 0};
+		pos.z -= 6.f; pos.y += 3.f; dir.normalize();
+		Cameras().Update(pos, dir, nrm, 70.f, 1.f, 400.f, CCameraBase::flPositionRigid | CCameraBase::flDirectionRigid);
+		// mp: no Lua weather manager on a mirror, so the environment has no weather cycle (uniform fog colour). Pick one.
+		if (g_pGamePersistent && !g_pGamePersistent->Environment().GetWeather().size() && !g_pGamePersistent->Environment().WeatherCycles.empty())
+		{
+			shared_str w = g_pGamePersistent->Environment().WeatherCycles.begin()->first;
+			Msg("[mp] mirror: no weather set, using %s", w.c_str());
+			g_pGamePersistent->Environment().SetWeather(w, true);
+		}
+		static u32 s_cam_log = 0;
+		if (Device.dwTimeGlobal - s_cam_log >= 5000)
+		{
+			s_cam_log = Device.dwTimeGlobal;
+			Msg("[mp] cam pos=(%.1f,%.1f,%.1f) target=%d (%.1f,%.1f,%.1f) dev=(%.1f,%.1f,%.1f) objs=%u", pos.x, pos.y, pos.z, (int)have, at.x, at.y, at.z, Device.vCameraPosition.x, Device.vCameraPosition.y, Device.vCameraPosition.z, Objects.o_count());
+		}
+	}
 	Fvector temp_vector;
 	m_feel_deny.feel_touch_update(temp_vector, 0.f);
 	if (GameID() != eGameIDSingle)

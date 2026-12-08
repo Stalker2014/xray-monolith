@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "dxerr.h"
 #include "NET_Common.h"
+#include "../xrCore/mp_systime.h"
 #include "net_server.h"
 #include <functional>
 
@@ -252,6 +253,8 @@ IPureServer::EConnect IPureServer::Connect(LPCSTR options, GameDescriptionData& 
 
 	if (strstr(options, "/single"))
 		psNET_direct_connect = TRUE;
+	// mp: /mpworker keeps the in-process local client (direct connect) but also hosts the remote transport
+	const BOOL mp_host = psNET_direct_connect && (strstr(options, "/mpworker") || g_mp_role == MP_ROLE_WORKER);
 
 	// Parse options
 	string4096 session_name;
@@ -306,7 +309,8 @@ IPureServer::EConnect IPureServer::Connect(LPCSTR options, GameDescriptionData& 
 
 	const bool use_udp = NetUdp_Enabled();
 
-	if (!psNET_direct_connect && !use_udp)
+	if (mp_host) Msg("[mp] IPureServer::Connect: hosting remote transport next to the in-process local client");
+	if ((!psNET_direct_connect || mp_host) && !use_udp)
 	{
 		//---------------------------
 #ifdef DEBUG

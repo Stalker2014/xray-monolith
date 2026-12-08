@@ -18,6 +18,9 @@
 #include "character_reputation.h"
 #include "monster_community.h"
 #include "HudManager.h"
+#include "../xrCore/mp_systime.h"
+#include "game_graph.h"
+#include "spawn_overlays.h"
 
 extern ENGINE_API bool g_dedicated_server;
 
@@ -28,7 +31,33 @@ bool CLevel::Load_GameSpecific_Before()
 	g_pGamePersistent->LoadTitle();
 	string_path fn_game;
 
-	if (GamePersistent().GameType() == eGameIDSingle && !ai().get_alife() && FS.exist(fn_game, "$level$", "level.ai") &&
+	if (MP_MIRROR())
+	{
+		// mp: a mirror client has no CALifeSimulator, but NPC net_Spawn needs the game graph + cross table + level graph.
+		// Reads only spawn chunk 4 (+ graph overlays, as CALifeSpawnRegistry::load) and loads the level graph.
+		// ponytail: leaks the spawn file/graph for the process lifetime; the mirror loads one level per run.
+		LPCSTR level_name = map_data.m_name.c_str();
+		if (!ai().get_game_graph())
+		{
+			string_path fn;
+			R_ASSERT2(FS.exist(fn, "$game_spawn$", "all", ".spawn"), "mirror: can't find all.spawn");
+			IReader* file = FS.r_open(fn);
+			IReader* chunk = file->open_chunk(4);
+			R_ASSERT2(chunk, "mirror: spawn has no graph chunk");
+			CGameGraph* graph = xr_new<CGameGraph>(*chunk);
+			static void* s_graph_buffer = nullptr;
+			spawn_overlays::CSpawnOverlays overlays("all");
+			if (CGameGraph* overlaid = overlays.apply_graph(*graph, s_graph_buffer))
+			{
+				xr_delete(graph);
+				graph = overlaid;
+			}
+			ai().game_graph(graph);
+		}
+		ai().load(level_name);
+		Msg("[mp] mirror: game graph (%u vertices) and level graph loaded for %s", ai().game_graph().header().vertex_count(), level_name);
+	}
+	else if (GamePersistent().GameType() == eGameIDSingle && !ai().get_alife() && FS.exist(fn_game, "$level$", "level.ai") &&
 		!net_Hosts.empty())
 		ai().load(net_SessionName());
 

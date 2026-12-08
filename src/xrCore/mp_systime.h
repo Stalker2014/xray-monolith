@@ -4,6 +4,11 @@
 // Systems nest (sched and objects are inclusive of alife/lua), so do not add the columns up.
 enum mp_sys { MP_ALIFE, MP_LUA, MP_PHYS, MP_SCHED, MP_OBJ, MP_RENDER, MP_SYS_COUNT };
 extern XRCORE_API bool g_mp_headless;
+// mp: runtime role. Game type stays 'single' on both sides; this flag separates worker/mirror from stock single.
+enum mp_role_e { MP_ROLE_NONE, MP_ROLE_WORKER, MP_ROLE_MIRROR };
+extern XRCORE_API int g_mp_role;
+#define MP_MIRROR() (g_mp_role == MP_ROLE_MIRROR)
+#define MP_WORKER() (g_mp_role == MP_ROLE_WORKER)
 extern XRCORE_API volatile LONG64 g_mp_sys_us[MP_SYS_COUNT]; // thread-safe: A-Life/GC may run on the parallel thread
 struct mp_scope
 {

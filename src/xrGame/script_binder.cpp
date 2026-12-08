@@ -15,6 +15,7 @@
 #include "script_game_object.h"
 #include "gameobject.h"
 #include "level.h"
+#include "../xrCore/mp_systime.h"
 
 // comment next string when commiting
 //#define DBG_DISABLE_SCRIPTS
@@ -87,6 +88,7 @@ void CScriptBinder::reload(LPCSTR section)
 #endif // DEBUG_MEMORY_MANAGER
 #ifndef DBG_DISABLE_SCRIPTS
 	VERIFY(!m_object);
+	if (MP_MIRROR()) return; // mp: replicas run no gameplay scripts
 	if (!pSettings->line_exist(section, "script_binding"))
 		return;
 

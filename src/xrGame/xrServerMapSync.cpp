@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 #include "Level.h"
 #include "xrServer.h"
 #include "xrServerMapSync.h"
@@ -19,6 +20,13 @@ void xrServer::OnProcessClientMapData(NET_Packet& P, ClientID const& clientID)
 
 	LPCSTR server_map_name = Level().get_net_DescriptionData().map_name;
 	LPCSTR server_map_version = Level().get_net_DescriptionData().map_version;
+	if (MP_WORKER())
+	{
+		// mp: the worker's own client is in-process (direct connect), so its net description is empty; use the real
+		// level. The geometry CRC is not computed for single (always 0 on both sides), so it compares equal.
+		server_map_name = Level().name().c_str();
+		server_map_version = client_map_version;
+	}
 
 	responseP.w_begin(M_SV_MAP_NAME);
 

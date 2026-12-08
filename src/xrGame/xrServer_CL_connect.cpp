@@ -103,6 +103,11 @@ void xrServer::SendConnectionData(IClient* _CL)
 void xrServer::OnCL_Connected(IClient* _CL)
 {
 	xrClientData* CL = (xrClientData*)_CL;
+	if (CL->mp_remote) // mp: mirror client of a worker
+	{
+		mp_OnRemoteConnected(CL);
+		return;
+	}
 	CL->net_Accepted = TRUE;
 	/*if (Level().IsDemoPlay())
 	{
@@ -139,6 +144,12 @@ void xrServer::SendConnectResult(IClient* CL, u8 res, u8 res1, char* ResultStr)
 	else
 		P.w_u8(0);
 	P.w_stringZ(Level().m_caServerOptions);
+	if (static_cast<xrClientData*>(CL)->mp_remote)
+	{
+		// mp: the UDP transport has no session-description side channel (DirectPlay's EnumHosts); send the level to load here
+		P.w_stringZ(Level().name().c_str());
+		P.w_stringZ(game_sv_GameState::parse_level_version(Level().m_caServerOptions).c_str());
+	}
 
 	SendTo(CL->ID, P);
 

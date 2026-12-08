@@ -8,6 +8,7 @@
 
 #include "pch_script.h"
 #include "ai_stalker.h"
+#include "../../../xrCore/mp_systime.h"
 #include "../ai_monsters_misc.h"
 #include "../../weapon.h"
 #include "../../hit.h"
@@ -734,7 +735,7 @@ BOOL CAI_Stalker::net_Spawn(CSE_Abstract* DC)
 	setEnabled(TRUE);
 
 
-	if (!Level().CurrentViewEntity())
+	if (!Level().CurrentViewEntity() && !MP_MIRROR())
 		Level().SetEntity(this);
 
 	if (!g_Alive())
@@ -924,9 +925,8 @@ void CAI_Stalker::net_Import(NET_Packet& P)
 
 	u8 flags;
 
-	P.r_float();
-	set_money(P.r_u32(), false);
-
+	// mp: no money/weight prefix. CSE_ALifeHumanStalker::UPDATE_Write (the replicated record) starts at health; the
+	// old 'P.r_float(); set_money(P.r_u32())' here read 8 bytes that are not there (phase2 design: format trap).
 	float health;
 	P.r_float(health);
 	SetfHealth(health);
@@ -1032,6 +1032,21 @@ void CAI_Stalker::UpdateCL()
 #if XRCORE_PROFILER == PROFILER_OPTICK
 	++g_prof_stalker_updates;
 #endif
+	if (MP_MIRROR())
+	{
+		// mp: replica. No object handler/sight/steps; CCustomMonster::UpdateCL interpolates NET and sets XFORM
+		inherited::UpdateCL();
+		m_pPhysics_support->in_UpdateCL();
+		static xr_map<u16, u32> s_last_log; // ponytail: verification log, once a second per replica
+		u32& t = s_last_log[ID()];
+		if (Device.dwTimeGlobal - t >= 1000)
+		{
+			t = Device.dwTimeGlobal;
+			Msg("[mp] cl stalker id=%u %s pos=(%.2f,%.2f,%.2f) health=%.2f alive=%d net_queue=%u ts=%u nt=%u", ID(), cName().c_str(),
+			    Position().x, Position().y, Position().z, GetfHealth(), g_Alive() ? 1 : 0, (u32)NET.size(), Level().timeServer(), NET.empty() ? 0u : NET.back().dwTimeStamp);
+		}
+		return;
+	}
 	{
 		{
 			VERIFY2(PPhysicsShell()||getEnabled(), *cName());
@@ -1139,6 +1154,15 @@ void CAI_Stalker::shedule_Update(u32 DT)
 {
 	// Optimization update
 //	if (Device.dwFrame % 2) return;
+
+	if (MP_MIRROR())
+	{
+		// mp: replica. No vision/memory/agent/Lua/Think: only the NET queue shrink and the non-AI base updates
+		u32 dwTimeCL = Level().timeServer() - NET_Latency;
+		while ((NET.size() > 2) && (NET[1].dwTimeStamp < dwTimeCL)) NET.pop_front();
+		inherited::inherited::shedule_Update(DT);
+		return;
+	}
 
 	START_PROFILE("stalker", PROF_CAT(AI))
 		START_PROFILE("stalker/schedule_update", PROF_CAT(AI))

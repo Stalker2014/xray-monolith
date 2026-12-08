@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 #include "igame_level.h"
 #include "igame_persistent.h"
 
@@ -403,6 +404,18 @@ void CObjectList::net_Import(NET_Packet* Packet)
 			u32 rsize = Packet->r_tell();
 
 			P->net_Import(*Packet);
+
+			if (MP_MIRROR()) // mp: per-class round-trip check of UPDATE_Write vs net_Import, then resync to the record end
+			{
+				const u32 used = Packet->r_tell() - rsize;
+				if (used != size)
+				{
+					static xr_set<shared_str> s_reported;
+					if (s_reported.insert(P->cNameSect()).second)
+						Msg("! [mp] net_Import size mismatch for %s: record=%u bytes, net_Import read=%u", *(P->cNameSect()), size, used);
+					Packet->r_seek(rsize + size);
+				}
+			}
 
 			if (g_Dump_Import_Obj) Msg("* %s : %d - %d", *(P->cNameSect()), size, Packet->r_tell() - rsize);
 		}

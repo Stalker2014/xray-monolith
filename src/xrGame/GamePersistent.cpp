@@ -592,7 +592,7 @@ void CGamePersistent::game_loaded()
 	{
 		if (g_pGameLevel &&
 			g_pGameLevel->bReady &&
-			(allow_intro() && psDeviceFlags2.test(rsKeypress)) &&
+			(allow_intro() && psDeviceFlags2.test(rsKeypress) && !MP_MIRROR()) && // mp: unattended mirror does not wait for a key
 			load_screen_renderer.b_need_user_input &&
 			m_game_params.m_e_game_type == eGameIDSingle)
 		{

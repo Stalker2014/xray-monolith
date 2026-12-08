@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 //#include "PHdynamicdata.h"
 //#include "Physics.h"
 #include "level.h"
@@ -96,7 +97,7 @@ bool CLevel::net_start_client3()
 			level_name = get_net_DescriptionData().map_name;
 			level_ver = get_net_DescriptionData().map_version;
 			download_url = get_net_DescriptionData().download_url;
-			rescan_mp_archives(); //because if we are using psNET_direct_connect, we not download map...
+			if (!MP_MIRROR()) rescan_mp_archives(); // mp: this fork has no $game_arch_mp$ path; //because if we are using psNET_direct_connect, we not download map...
 		}
 		// Determine internal level-ID
 		int level_id = pApp->Level_ID(level_name, level_ver, true);
@@ -125,7 +126,7 @@ bool CLevel::net_start_client3()
 		// Load level
 		R_ASSERT2(Load(level_id), "Loading failed.");
 		map_data.m_level_geom_crc32 = 0;
-		if (!IsGameTypeSingle())
+		if (!IsGameTypeSingle() && !MP_MIRROR()) // mp: a worker never computes a geometry CRC (it is single type)
 			CalculateLevelCrc32();
 	}
 	return true;

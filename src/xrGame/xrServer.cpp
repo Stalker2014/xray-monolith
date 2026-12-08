@@ -4,6 +4,7 @@
 
 #include "pch_script.h"
 #include "xrServer.h"
+#include "../xrCore/mp_systime.h"
 #include "xrMessages.h"
 #include "xrServer_Objects_ALife_All.h"
 #include "level.h"
@@ -33,6 +34,9 @@ xrClientData::xrClientData() :
 	IClient(Device.GetTimerGlobal())
 {
 	ps = NULL;
+	mp_remote = FALSE;
+	mp_active = FALSE;
+	mp_last_rep = 0;
 	Clear();
 }
 
@@ -141,7 +145,7 @@ IClient* xrServer::client_Find_Get(ClientID ID)
 	ip_address tmp_ip_address;
 
 
-	const bool remote = !psNET_direct_connect || NetUdp_IsUdpId(ID.value()); // UDP clients of a /single worker are remote
+	const bool remote = !psNET_direct_connect || NetUdp_IsUdpId(ID.value()) || (MP_WORKER() && ID.value() != 1); // UDP clients and non-local DirectPlay clients of a worker are remote
 	if (remote)
 		GetClientAddress(ID, tmp_ip_address, &dwPort);
 	else
@@ -274,6 +278,7 @@ void xrServer::Update()
 
 
 	SendUpdatesToAll();
+	if (MP_WORKER()) mp_Replicate();
 
 
 	if (game->sv_force_sync) Perform_game_export();
@@ -825,7 +830,8 @@ bool xrServer::CheckAdminRights(const shared_str& user, const shared_str& pass, 
 
 void xrServer::SendTo_LL(ClientID ID, void* data, u32 size, u32 dwFlags, u32 dwTimeout)
 {
-	if ((SV_Client && SV_Client->ID == ID) || (psNET_direct_connect && !NetUdp_IsUdpId(ID.value())))
+	// mp: a worker routes only its own local client in-process; everything else goes over the transport
+	if ((SV_Client && SV_Client->ID == ID) || (psNET_direct_connect && !MP_WORKER() && !NetUdp_IsUdpId(ID.value())))
 	{
 		// optimize local traffic
 		Level().OnMessage(data, size);
@@ -948,6 +954,7 @@ void xrServer::Server_Client_Check(IClient* CL)
 
 bool xrServer::OnCL_QueryHost()
 {
+	if (MP_WORKER()) return true; // mp: remote mirror clients may enumerate/connect
 	if (game->Type() == eGameIDSingle) return false;
 	return (GetClientsCount() != 0);
 };

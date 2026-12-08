@@ -402,6 +402,30 @@ void mt_FreezeThread(void *ptr) {
 #include <algorithm>
 #include "../xrCore/mp_systime.h"
 
+// mp: ops/test hook, run console commands from mp_cmd.txt (cwd) then delete it. Headless workers and mirror clients.
+static void mp_run_cmd_file()
+{
+	FILE* f = fopen("mp_cmd.txt", "r");
+	if (!f) return;
+	char line[512];
+	xr_vector<xr_string> cmds;
+	while (fgets(line, sizeof(line), f))
+	{
+		xr_string c = line;
+		while (!c.empty() && (c.back() == '\n' || c.back() == '\r')) c.pop_back();
+		if (!c.empty()) cmds.push_back(c);
+	}
+	fclose(f);
+	remove("mp_cmd.txt");
+	for (auto& c : cmds)
+	{
+		Msg("[mp] exec: %s", c.c_str());
+		if (c == "shot") Device.Screenshot(); // mp: client-side verification screenshot
+		else
+			Console->Execute(c.c_str());
+	}
+}
+
 void CRenderDevice::on_idle()
 {
 	FreezeTimer.Start();
@@ -410,6 +434,8 @@ void CRenderDevice::on_idle()
 	static const bool s_headless = strstr(Core.Params, "-headless") != nullptr;
 	if (s_headless && IsWindowVisible(m_hWnd))
 		ShowWindow(m_hWnd, SW_HIDE);
+
+	if (MP_MIRROR() && g_pGameLevel && dwFrame % 30 == 0) mp_run_cmd_file();
 
 	// mp: headless fixed-rate tick limiter (-tick <hz>, default 30) + work-time metrics + heartbeat.
 	// "work" = time spent in the frame excluding our own pacing sleep. ponytail: sleep-based pacing,
@@ -453,24 +479,7 @@ void CRenderDevice::on_idle()
 		// mp: ops/test hook, once a second run console commands from mp_cmd.txt (cwd), then delete it
 		if (g_pGameLevel && dwFrame % s_hz == 0)
 		{
-			if (FILE* f = fopen("mp_cmd.txt", "r"))
-			{
-				char line[512];
-				xr_vector<xr_string> cmds;
-				while (fgets(line, sizeof(line), f))
-				{
-					xr_string c = line;
-					while (!c.empty() && (c.back() == '\n' || c.back() == '\r')) c.pop_back();
-					if (!c.empty()) cmds.push_back(c);
-				}
-				fclose(f);
-				remove("mp_cmd.txt");
-				for (auto& c : cmds)
-				{
-					Msg("[mp] exec: %s", c.c_str());
-					Console->Execute(c.c_str());
-				}
-			}
+			mp_run_cmd_file();
 		}
 
 		if (!s_hb.QuadPart) s_hb = now;

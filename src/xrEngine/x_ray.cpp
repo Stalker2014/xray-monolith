@@ -29,6 +29,7 @@
 #include <unicode\ucnv.h>
 #include <discord\discord.h>
 #include "../xrCore/profiler.h"
+#include "../xrCore/mp_systime.h"
 
 #include "xrSash.h"
 #include "MonitorList.h"
@@ -1023,6 +1024,9 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	{
 		mp_attach_console("Anomaly MP - level worker"); // prints its own banner (log is not up yet)
 	}
+
+	if (strstr(GetCommandLine(), "-mp_worker")) g_mp_role = MP_ROLE_WORKER; // mp: host the remote transport (A-Life rewrites the server options, so the option string cannot carry it)
+	if (strstr(GetCommandLine(), "-mp_mirror")) g_mp_role = MP_ROLE_MIRROR; // mp: client-only replica, no xrServer/A-Life
 
 	// Title window
     logoWindow = CreateDialog(GetModuleHandle(NULL), MAKEINTRESOURCE(IDD_STARTUP), 0, logDlgProc);

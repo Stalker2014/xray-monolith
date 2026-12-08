@@ -1,4 +1,5 @@
 #include "pch_script.h"
+#include "../xrCore/mp_systime.h"
 #include "Level.h"
 #include "Level_Bullet_Manager.h"
 #include "xrserver.h"
@@ -179,6 +180,7 @@ void CLevel::net_Stop()
 
 void CLevel::ClientSend()
 {
+	if (MP_MIRROR()) return; // mp: a mirror sends nothing yet (no avatar); its replicas are Remote() and cannot export
 	if (GameID() != eGameIDSingle && OnClient())
 	{
 		if (!net_HasBandwidth()) return;
@@ -357,7 +359,7 @@ bool CLevel::Connect2Server(const char* options)
 	m_bConnectResultReceived = false;
 	m_bConnectResult = true;
 
-	if (!psNET_direct_connect)
+	if (!psNET_direct_connect && !MP_MIRROR())
 	{
 		xr_auth_strings_t tmp_ignore;
 		xr_auth_strings_t tmp_check;
@@ -520,6 +522,18 @@ void CLevel::OnConnectResult(NET_Packet* P)
 		}
 	};
 	m_sConnectResult = ResultStr;
+	if (result && MP_MIRROR())
+	{
+		// mp: level to load from the worker (see xrServer::SendConnectResult)
+		string512 opts;
+		P->r_u8();
+		P->r_stringZ_s(opts);
+		P->r_stringZ_s(m_game_description.map_name);
+		P->r_stringZ_s(m_game_description.map_version);
+		m_game_description.download_url[0] = 0;
+		Msg("[mp] mirror: server level %s ver %s", m_game_description.map_name, m_game_description.map_version);
+		return;
+	}
 	if (IsDemoSave() && result)
 	{
 		P->r_u8(); //server client or not

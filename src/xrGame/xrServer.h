@@ -52,6 +52,12 @@ public:
 		u32 m_dwLoginTime;
 	} m_admin_rights;
 
+	// mp: remote client of an /mpworker (replication state, see xrServer_replicator.cpp)
+	BOOL mp_remote;
+	BOOL mp_active;
+	xr_map<u16, CSE_Abstract*> mp_known; // entities this client has been sent a spawn for
+	u32 mp_last_rep;
+
 	shared_str m_cdkey_digest;
 	secure_messaging::key_t m_secret_key;
 	s32 m_last_key_sync_request_seed;
@@ -142,6 +148,10 @@ private:
 
 	void SendUpdatesToAll();
 	void _stdcall SendGameUpdateTo(IClient* client);
+	void mp_Replicate(); // xrServer_replicator.cpp
+	void mp_AcceptRemote(IClient* CL);
+	void mp_ReplicateTo(xrClientData* CL);
+	void mp_OnRemoteConnected(xrClientData* CL);
 private:
 	typedef
 	CID_Generator<

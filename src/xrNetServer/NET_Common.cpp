@@ -106,10 +106,9 @@ MultipacketSender::SendPacket(const void* packet_data, u32 packet_sz, u32 flags,
 	buf->buffer.w_u16((u16)packet_sz);
 	buf->buffer.w(packet_data, packet_sz);
 
+	buf->last_flags = flags; // mp: set before the immediate flush, else it goes out with the previous packet's flags (unreliable over UDP, reordered)
 	if (flags & DPNSEND_IMMEDIATELLY)
 		_FlushSendBuffer(timeout, buf);
-
-	buf->last_flags = flags;
 	_buf_cs.Leave();
 }
 

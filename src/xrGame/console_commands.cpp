@@ -585,6 +585,45 @@ public:
 	}
 };
 
+
+// mp: replicator interest point / radius (worker) and mp_connect <ip[:port]> (mirror client)
+extern Fvector g_mp_interest;
+extern BOOL g_mp_interest_set;
+extern float g_mp_rep_radius;
+extern int g_mp_rep_hz;
+class CCC_MpInterest : public IConsole_Command
+{
+public:
+	CCC_MpInterest(LPCSTR N) : IConsole_Command(N) {}
+	virtual void Execute(LPCSTR args)
+	{
+		Fvector v;
+		if (!xr_strcmp(args, "off")) { g_mp_interest_set = FALSE; Log("[mp] interest = ghost actor"); return; }
+		if (sscanf(args, "%f %f %f", &v.x, &v.y, &v.z) != 3) { Log("!usage: mp_interest x y z | off"); return; }
+		g_mp_interest = v;
+		g_mp_interest_set = TRUE;
+		Msg("[mp] interest=%.1f,%.1f,%.1f", v.x, v.y, v.z);
+	}
+};
+class CCC_MpConnect : public IConsole_Command
+{
+public:
+	CCC_MpConnect(LPCSTR N) : IConsole_Command(N) {}
+	virtual void Execute(LPCSTR args)
+	{
+		string256 host = "", cmd;
+		xr_strcpy(host, args);
+		int port = 0;
+		if (char* c = strchr(host, ':')) { *c = 0; port = atoi(c + 1); }
+		if (!host[0]) { Log("!usage: mp_connect <ip[:port]>"); return; }
+		g_mp_role = MP_ROLE_MIRROR; // also reachable at runtime without -mp_mirror, but start the exe with it
+		if (port) xr_sprintf(cmd, "start client(%s/name=mirror/port=%d)", host, port);
+		else xr_sprintf(cmd, "start client(%s/name=mirror)", host);
+		Msg("[mp] mirror connecting: %s", cmd);
+		Console->Execute(cmd);
+	}
+};
+
 // mp: remote player avatars. mp_player_add <id> x y z | mp_player_move <id> x y z | mp_player_remove <id> | mp_player_status
 // An avatar is a second CSE_ALifeCreatureActor (section mp_avatar, no ASPLAYER flag so g_actor stays the ghost).
 #include "ai/stalker/ai_stalker.h"
@@ -2752,6 +2791,10 @@ void CCC_RegisterCommands()
 	CMD2(CCC_MpAnchor, "mp_anchor_set", 0);
 	CMD2(CCC_MpAnchor, "mp_anchor_add", 1);
 	CMD2(CCC_MpAnchor, "mp_anchor_clear", 2);
+	CMD1(CCC_MpInterest, "mp_interest");
+	CMD1(CCC_MpConnect, "mp_connect");
+	CMD4(CCC_Float, "mp_rep_radius", &g_mp_rep_radius, 20.f, 1000.f);
+	CMD4(CCC_Integer, "mp_rep_hz", &g_mp_rep_hz, 1, 30);
 	CMD2(CCC_MpPlayer, "mp_player_add", 0);
 	CMD2(CCC_MpPlayer, "mp_player_move", 1);
 	CMD2(CCC_MpPlayer, "mp_player_remove", 2);

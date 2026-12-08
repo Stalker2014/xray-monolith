@@ -1,4 +1,5 @@
 #include "pch_script.h"
+#include "../xrCore/mp_systime.h"
 #include "xrServer_Objects_ALife_All.h"
 #include "level.h"
 #include "game_cl_base.h"
@@ -26,6 +27,7 @@ void CLevel::cl_Process_Spawn(NET_Packet& P)
 	E->Spawn_Read(P);
 	if (E->s_flags.is(M_SPAWN_UPDATE))
 		E->UPDATE_Read(P);
+	if (MP_MIRROR()) E->client_data.clear(); // mp: saved script/inventory state is the worker's business; replicas must not net_Load it
 
 	if (!E->match_configuration())
 	{
