@@ -4,12 +4,15 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Condition="'$(MpBuild)'=='Client'">
     <!-- server process core -->
-    <ClCompile Remove="xrServer*.cpp;xrGameSpyServer*.cpp;screenshot_server.cpp;server_entity_wrapper.cpp;console_commands_mp.cpp" />
+    <ClCompile Remove="xrServer*.cpp;xrGameSpyServer*.cpp;screenshot_server.cpp;console_commands_mp.cpp" />
     <ClCompile Remove="game_sv_artefacthunt*.cpp;game_sv_base.cpp;game_sv_capture_the_artefact*.cpp;game_sv_deathmatch*.cpp;game_sv_event_queue.cpp;game_sv_item_respawner.cpp;game_sv_mp.cpp;game_sv_single.cpp;game_sv_teamdeathmatch*.cpp" />
     <!-- A-Life simulator core; kept: CSE_ALife* entity methods, smart terrain task, time manager, movement/path managers, object handler (NPC code uses them) -->
     <ClCompile Remove="alife_combat_manager.cpp;alife_communication_manager.cpp;alife_graph_registry.cpp;alife_group_registry.cpp;alife_interaction_manager.cpp;alife_object_registry.cpp;alife_registry_container.cpp;alife_schedule_registry.cpp;alife_simulator*.cpp;alife_smart_terrain_registry.cpp;alife_spawn_registry*.cpp;alife_storage_manager.cpp;alife_story_registry.cpp;alife_surge_manager.cpp;alife_switch_manager.cpp;alife_update_manager.cpp" />
   </ItemGroup>
+  <!-- kept on the client on purpose: spawn_overlays/spawn_templates/spawn_packs/server_entity_wrapper. The mirror applies the same game-graph overlays as the worker
+       (Level_load.cpp, CSpawnOverlays::apply_graph) and the Lua level_names() export reads them; the entity-template half is data code with no simulator dependency. -->
+  <!-- new server-only code lands in *_sv.cpp (project plan Phase 2.5 stage 3): never part of the client -->
   <ItemGroup Condition="'$(MpBuild)'=='Client'">
-    <ClCompile Include="mp_client_stubs.cpp" />
+    <ClCompile Remove="*_sv.cpp" />
   </ItemGroup>
 </Project>

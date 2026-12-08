@@ -1147,7 +1147,7 @@ shared_str game_sv_GameState::level_name(const shared_str& server_options) const
 }
 
 LPCSTR default_map_version = "1.0";
-LPCSTR map_ver_string = "ver=";
+extern LPCSTR map_ver_string; // moved to mp_shared.cpp (defined for every flavour)
 
 shared_str game_sv_GameState::parse_level_version(const shared_str& server_options)
 {

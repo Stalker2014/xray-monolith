@@ -199,6 +199,9 @@ bool CBaseMonster::bfAssignMovement(CScriptEntityAction* tpEntityAction)
 		break;
 
 	case CScriptMovementAction::eGoalTypeFollowLeader:
+#if MP_CLIENT_BUILD // needs the A-Life group registry (worker only); script movement never runs on a mirror
+		break;
+#else
 		{
 			CSE_ALifeMonsterAbstract* const i_am
 				= smart_cast<CSE_ALifeMonsterAbstract*>(ai().alife().objects().object(ID()));
@@ -258,6 +261,7 @@ bool CBaseMonster::bfAssignMovement(CScriptEntityAction* tpEntityAction)
 
 			break;
 		}
+#endif
 
 	case CScriptMovementAction::eGoalTypePathNodePosition:
 

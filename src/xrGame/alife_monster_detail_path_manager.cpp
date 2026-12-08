@@ -277,8 +277,10 @@ void CALifeMonsterDetailPathManager::follow_path(const ALife::_TIME_ID& time_del
 		m_walked_distance = 0.f;
 		m_path.pop_back();
 		//		Msg									("%6d %s changes graph point from %d to %d",Device.dwTimeGlobal,object().name_replace(),object().m_tGraphID,(GameGraph::_GRAPH_ID)m_path.back());
+#if !MP_CLIENT_BUILD // server-only: graph registry (offline A-Life movement never runs on a mirror)
 		object().get_object().alife().graph().change(&object().get_object(), object().get_object().m_tGraphID,
 		                                             (GameGraph::_GRAPH_ID)m_path.back());
+#endif
 		VERIFY(m_path.back() == object().get_object().m_tGraphID);
 
 		object().on_location_change();

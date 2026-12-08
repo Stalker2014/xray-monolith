@@ -104,6 +104,7 @@ void CSE_ALifeOnlineOfflineGroup::on_location_change() const
 
 void CSE_ALifeOnlineOfflineGroup::register_member(ALife::_OBJECT_ID member_id)
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	VERIFY(m_members.find(member_id) == m_members.end());
 	CSE_ALifeDynamicObject* object = ai().alife().objects().object(member_id);
 	CSE_ALifeMonsterAbstract* monster = smart_cast<CSE_ALifeMonsterAbstract*>(object);
@@ -148,10 +149,12 @@ void CSE_ALifeOnlineOfflineGroup::register_member(ALife::_OBJECT_ID member_id)
 	m_fCurrentLevelGoingSpeed = monster->m_fCurrentLevelGoingSpeed;
 	m_flags.set(flUsedAI_Locations,TRUE);
 	alife().graph().update(this);
+#endif
 }
 
 void CSE_ALifeOnlineOfflineGroup::unregister_member(ALife::_OBJECT_ID member_id)
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	CALifeGraphRegistry& graph = alife().graph();
 	//	CALifeLevelRegistry			&level = graph.level();
 
@@ -168,6 +171,7 @@ void CSE_ALifeOnlineOfflineGroup::unregister_member(ALife::_OBJECT_ID member_id)
 	{
 		m_flags.set(flUsedAI_Locations,FALSE);
 	}
+#endif
 }
 
 CSE_ALifeOnlineOfflineGroup::MEMBER* CSE_ALifeOnlineOfflineGroup::member(ALife::_OBJECT_ID member_id, bool no_assert)
@@ -185,6 +189,7 @@ CSE_ALifeOnlineOfflineGroup::MEMBER* CSE_ALifeOnlineOfflineGroup::member(ALife::
 
 bool CSE_ALifeOnlineOfflineGroup::synchronize_location()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
     m_members.begin(); // force actualize
 	if (m_bOnline && !m_members.empty())
 	{
@@ -207,10 +212,14 @@ bool CSE_ALifeOnlineOfflineGroup::synchronize_location()
 	}
 
 	return (true);
+#else
+	return false;
+#endif
 }
 
 void CSE_ALifeOnlineOfflineGroup::try_switch_online()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	if (m_members.empty())
 		return;
 
@@ -242,10 +251,12 @@ void CSE_ALifeOnlineOfflineGroup::try_switch_online()
 		return;
 	}
 	on_failed_switch_online();
+#endif
 }
 
 void CSE_ALifeOnlineOfflineGroup::try_switch_offline()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	if (m_members.empty())
 		return;
 
@@ -276,10 +287,12 @@ void CSE_ALifeOnlineOfflineGroup::try_switch_offline()
 	}
 
 	alife().switch_offline(this);
+#endif
 }
 
 void CSE_ALifeOnlineOfflineGroup::switch_online()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	R_ASSERT(!m_bOnline);
 	m_bOnline = true;
 
@@ -293,10 +306,12 @@ void CSE_ALifeOnlineOfflineGroup::switch_online()
 
 	alife().scheduled().remove(this);
 	alife().graph().remove(this, m_tGraphID, false);
+#endif
 }
 
 void CSE_ALifeOnlineOfflineGroup::switch_offline()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	R_ASSERT(m_bOnline);
 	m_bOnline = false;
 
@@ -335,6 +350,7 @@ void CSE_ALifeOnlineOfflineGroup::switch_offline()
 
 	alife().scheduled().add(this);
 	alife().graph().add(this, m_tGraphID, false);
+#endif
 }
 
 bool CSE_ALifeOnlineOfflineGroup::redundant() const
@@ -419,6 +435,7 @@ void CSE_ALifeOnlineOfflineGroup::add_location_type(LPCSTR mask)
 
 void CSE_ALifeOnlineOfflineGroup::force_change_position(Fvector position)
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	u32 new_level_vertex = ai().level_graph().vertex_id(position);
 	GameGraph::_GRAPH_ID new_graph_vertex = ai().cross_table().vertex(new_level_vertex).game_vertex_id();
 	o_Position = position;
@@ -429,6 +446,7 @@ void CSE_ALifeOnlineOfflineGroup::force_change_position(Fvector position)
 	}
 
 	//m_tGraphID				= new_graph_vertex;
+#endif
 }
 
 void CSE_ALifeOnlineOfflineGroup::on_failed_switch_online()

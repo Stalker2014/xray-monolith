@@ -27,4 +27,18 @@
   <ItemDefinitionGroup Condition="'$(MpBuild)'!=''">
     <Link><AdditionalLibraryDirectories>$(xrGameDir)bin_dbg\$(Platform)\Release\;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories></Link>
   </ItemDefinitionGroup>
+  <!-- Fast iteration link: the Client flavour is built without /GL and linked without /LTCG (minutes instead of 35-60 min). Same intermediate dir as the LTCG client:
+       the changed flags make msbuild recompile once. /p:MpLtcg=true restores the LTCG client; /p:MpNoLtcg=true makes the Server flavour non-LTCG too. Combined build never affected. -->
+  <PropertyGroup>
+    <MpNoLtcgEff Condition="'$(MpBuild)'=='Client' and '$(MpLtcg)'!='true'">true</MpNoLtcgEff>
+    <MpNoLtcgEff Condition="'$(MpBuild)'!='' and '$(MpNoLtcg)'=='true'">true</MpNoLtcgEff>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(MpNoLtcgEff)'=='true'">
+    <ClCompile><WholeProgramOptimization>false</WholeProgramOptimization></ClCompile>
+    <Lib><LinkTimeCodeGeneration>false</LinkTimeCodeGeneration></Lib>
+    <Link><LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration></Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(MpNoLtcgEff)'=='true' and '$(ProjectName)'=='xrEngine'">
+    <Link><AdditionalOptions>/ignore:4099</AdditionalOptions></Link><!-- drops /LTCG:INCREMENTAL -->
+  </ItemDefinitionGroup>
 </Project>

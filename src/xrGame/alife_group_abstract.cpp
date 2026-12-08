@@ -19,6 +19,7 @@
 
 void CSE_ALifeGroupAbstract::switch_online()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	CSE_ALifeDynamicObject* object = smart_cast<CSE_ALifeDynamicObject*>(this);
 	VERIFY(object);
 
@@ -45,10 +46,12 @@ void CSE_ALifeGroupAbstract::switch_online()
 	m_bCreateSpawnPositions = false;
 	object->alife().scheduled().remove(object);
 	object->alife().graph().remove(object, object->m_tGraphID, false);
+#endif
 }
 
 void CSE_ALifeGroupAbstract::switch_offline()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	CSE_ALifeDynamicObject* object = smart_cast<CSE_ALifeDynamicObject*>(base());
 	VERIFY(object);
 
@@ -82,10 +85,12 @@ void CSE_ALifeGroupAbstract::switch_offline()
 		object->alife().remove_online(ai().alife().objects().object(*I), false);
 	object->alife().scheduled().add(object);
 	object->alife().graph().add(object, object->m_tGraphID, false);
+#endif
 }
 
 bool CSE_ALifeGroupAbstract::synchronize_location()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	if (m_tpMembers.empty())
 		return (true);
 
@@ -111,10 +116,14 @@ bool CSE_ALifeGroupAbstract::synchronize_location()
 
 	object->m_fDistance = member.m_fDistance;
 	return (true);
+#else
+	return false;
+#endif
 }
 
 void CSE_ALifeGroupAbstract::try_switch_online()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	CSE_ALifeDynamicObject* I = smart_cast<CSE_ALifeDynamicObject*>(base());
 	VERIFY(I);
 
@@ -123,10 +132,12 @@ void CSE_ALifeGroupAbstract::try_switch_online()
 		return;
 
 	I->try_switch_online();
+#endif
 }
 
 void CSE_ALifeGroupAbstract::try_switch_offline()
 {
+#if !MP_CLIENT_BUILD // server-only: simulator call, never reached on a mirror (see docs/research/phase2.5-split-findings.md)
 	// checking if group is not empty
 	if (m_tpMembers.empty())
 		return;
@@ -207,6 +218,7 @@ void CSE_ALifeGroupAbstract::try_switch_offline()
 
 	if (I->can_switch_online() || (i == N))
 		I->alife().switch_offline(I);
+#endif
 }
 
 bool CSE_ALifeGroupAbstract::redundant() const
