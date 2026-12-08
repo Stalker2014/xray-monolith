@@ -149,6 +149,7 @@ struct ClientIdSearchPredicate
 
 
 class CServerInfo;
+class UdpServerTransport;
 
 class XRNETSERVER_API
 	IPureServer
@@ -176,6 +177,21 @@ protected:
 	IClient* SV_Client;
 
 	int psNET_Port;
+
+	// mpnet UDP transport (-mp_transport udp), see NET_UdpTransport.cpp
+	friend class UdpServerTransport;
+	UdpServerTransport* udp;
+	bool UdpStart(u32 maxClients);
+	void UdpStop();
+	bool UdpIsClient(ClientID id);
+	void UdpSend(ClientID id, void* data, u32 size, u32 flags);
+	bool UdpDisconnect(IClient* C, LPCSTR reason);
+	bool UdpGetAddress(ClientID id, ip_address& a, DWORD* port);
+	void UdpBan(const ip_address& a, time_t until);
+	void UdpUnban(const ip_address& a);
+	void UdpBanClientKey(ClientID id);
+	void UdpUpdateStatistic(IClient* C);
+	BOOL UdpHasBandwidth(IClient* C);
 
 
 	xr_vector<IBannedClient*> BannedAddresses;

@@ -5,6 +5,7 @@
 #include <functional>
 
 #include "NET_Log.h"
+#include "NET_UdpTransport.h"
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -221,6 +222,7 @@ IPureServer::IPureServer(CTimer* timer, BOOL Dedicated)
 	stats.dwSendTime = TimeGlobal(device_timer);
 	SV_Client = NULL;
 	NET = NULL;
+	udp = NULL;
 	net_Address_device = NULL;
 	pSvNetLog = NULL; //xr_new<INetLog>("logs\\net_sv_log.log", TimeGlobal(device_timer));
 #ifdef DEBUG
@@ -238,6 +240,7 @@ IPureServer::~IPureServer()
 	SV_Client = NULL;
 
 	xr_delete(pSvNetLog);
+	UdpStop();
 
 	psNET_direct_connect = FALSE;
 }
@@ -301,7 +304,9 @@ IPureServer::EConnect IPureServer::Connect(LPCSTR options, GameDescriptionData& 
 	}
 	//-------------------------------------------------------------------
 
-	if (!psNET_direct_connect)
+	const bool use_udp = NetUdp_Enabled();
+
+	if (!psNET_direct_connect && !use_udp)
 	{
 		//---------------------------
 #ifdef DEBUG
@@ -434,11 +439,18 @@ IPureServer::EConnect IPureServer::Connect(LPCSTR options, GameDescriptionData& 
 
 	//.	config_Load		();
 
-	if (!psNET_direct_connect)
+	if (!psNET_direct_connect || use_udp)
 	{
 		BannedList_Load();
 		IpList_Load();
 	}
+
+	// UDP transport: hosts remote clients, also next to the in-process local client of a /single worker
+	if (use_udp && (!psNET_direct_connect || NetUdp_ListenRequested()))
+	{
+		if (!UdpStart(dwMaxPlayers)) return ErrConnect;
+	}
+	if (use_udp) NetUdp_SelfTestFromCmdline();
 
 	return ErrNoError;
 }
@@ -447,7 +459,9 @@ void IPureServer::Disconnect()
 {
 	//.	config_Save		();
 
-	if (!psNET_direct_connect)
+	UdpStop();
+
+	if (!psNET_direct_connect || NetUdp_Enabled())
 	{
 		BannedList_Save();
 		IpList_Unload();
@@ -613,6 +627,11 @@ void IPureServer::SendTo_Buf(ClientID id, void* data, u32 size, u32 dwFlags, u32
 
 void IPureServer::SendTo_LL(ClientID ID/*DPNID ID*/, void* data, u32 size, u32 dwFlags, u32 dwTimeout)
 {
+	if (UdpIsClient(ID))
+	{
+		UdpSend(ID, data, size, dwFlags);
+		return;
+	}
 	//	if (psNET_Flags.test(NETFLAG_LOG_SV_PACKETS)) pSvNetLog->LogData(TimeGlobal(device_timer), data, size);
 	if (psNET_Flags.test(NETFLAG_LOG_SV_PACKETS))
 	{
@@ -742,6 +761,8 @@ void IPureServer::OnCL_Disconnected(IClient* CL)
 
 BOOL IPureServer::HasBandwidth(IClient* C)
 {
+	if (UdpIsClient(C->ID)) return UdpHasBandwidth(C);
+
 	u32 dwTime = TimeGlobal(device_timer);
 	u32 dwInterval = 0;
 
@@ -780,6 +801,11 @@ BOOL IPureServer::HasBandwidth(IClient* C)
 
 void IPureServer::UpdateClientStatistic(IClient* C)
 {
+	if (UdpIsClient(C->ID))
+	{
+		UdpUpdateStatistic(C);
+		return;
+	}
 	// Query network statistic for this client
 	DPN_CONNECTION_INFO CI;
 	ZeroMemory(&CI, sizeof(CI));
@@ -818,6 +844,7 @@ void IPureServer::ClearStatistic()
 bool IPureServer::DisconnectClient(IClient* C, LPCSTR Reason)
 {
 	if (!C) return false;
+	if (UdpIsClient(C->ID)) return UdpDisconnect(C, Reason);
 
 	HRESULT res = NET->DestroyClient(C->ID.value(), Reason, xr_strlen(Reason) + 1, 0);
 	CHK_DX(res);
@@ -892,6 +919,7 @@ bool IPureServer::GetClientAddress(IDirectPlay8Address* pClientAddress, ip_addre
 
 bool IPureServer::GetClientAddress(ClientID ID, ip_address& Address, DWORD* pPort)
 {
+	if (UdpIsClient(ID)) return UdpGetAddress(ID, Address, pPort);
 	IDirectPlay8Address* pClAddr = NULL;
 	CHK_DX(NET->GetClientAddress (ID.value(), &pClAddr, 0));
 
@@ -912,7 +940,9 @@ IBannedClient* IPureServer::GetBannedClient(const ip_address& Address)
 void IPureServer::BanClient(IClient* C, u32 BanTime)
 {
 	ip_address ClAddress;
-	GetClientAddress(C->ID, ClAddress);
+	ClAddress.m_data.data = 0;
+	GetClientAddress(C->ID, ClAddress); // before banning the key: that drops the connection
+	UdpBanClientKey(C->ID); // UDP: ban the player key too, an IP ban alone is trivial to dodge
 	BanAddress(ClAddress, BanTime);
 };
 
@@ -931,6 +961,7 @@ void IPureServer::BanAddress(const ip_address& Address, u32 BanTimeSec)
 	if (pNewClient)
 	{
 		BannedAddresses.push_back(pNewClient);
+		UdpBan(Address, pNewClient->BanTime);
 		BannedList_Save();
 	}
 };
@@ -948,6 +979,7 @@ void IPureServer::UnBanAddress(const ip_address& Address)
 		IBannedClient* pBClient = BannedAddresses[it];
 		if (pBClient->HAddr == Address)
 		{
+			UdpUnban(Address);
 			xr_delete(BannedAddresses[it]);
 			BannedAddresses.erase(BannedAddresses.begin() + it);
 			Msg("Unbanning %s", Address.to_string().c_str());

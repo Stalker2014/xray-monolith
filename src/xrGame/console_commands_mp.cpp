@@ -193,6 +193,22 @@ public:
 	virtual void Info(TInfo& I) { xr_strcpy(I, "resyncronize client"); }
 };
 
+// mp_net_test host:port [seconds [hold_seconds]]: UDP transport self test (connect, MSYS_CONFIG, clock sync, echoes)
+void NetUdp_SelfTest(LPCSTR args);
+
+class CCC_MpNetTest : public IConsole_Command
+{
+public:
+	CCC_MpNetTest(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = false; };
+
+	virtual void Execute(LPCSTR args)
+	{
+		NetUdp_SelfTest(args);
+	}
+
+	virtual void Info(TInfo& I) { xr_strcpy(I, "UDP transport self test: host:port [seconds [hold_seconds]]"); }
+};
+
 class CCC_Net_CL_ClearStats : public IConsole_Command
 {
 public:
@@ -2336,6 +2352,7 @@ void register_mp_console_commands()
 	CMD4(CCC_SV_Integer, "net_compressor_enabled", (int*)&g_net_compressor_enabled, 0, 1);
 	CMD4(CCC_SV_Integer, "net_compressor_gather_stats", (int*)&g_net_compressor_gather_stats, 0, 1);
 	CMD1(CCC_MpStatistics, "sv_dump_online_statistics");
+	CMD1(CCC_MpNetTest, "mp_net_test");
 	CMD4(CCC_SV_Integer, "sv_dump_online_statistics_period", (int*)&g_sv_mp_iDumpStatsPeriod, 0, 60); //min
 #ifdef DEBUG
 	CMD4(CCC_SV_Integer,	"cl_dbg_min_ping",			(int*)&lag_simmulator_min_ping,	0,	1000);

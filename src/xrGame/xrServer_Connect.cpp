@@ -115,6 +115,14 @@ void xrServer::AttachNewClient(IClient* CL)
 	msgConfig.sign1 = 0x12071980;
 	msgConfig.sign2 = 0x26111975;
 
+	if (psNET_direct_connect && NetUdp_IsUdpId(CL->ID.value()))
+	{
+		// worker hosting a remote UDP client next to its in-process local client (SV_Client stays the local one).
+		// Transport level only: complete the connection (MSYS_CONFIG) and stop. Spawn/interest/avatar for
+		// this client belong to the replication lane (it continues from here instead of the code below).
+		SendTo_LL(CL->ID, &msgConfig, sizeof(msgConfig), net_flags(TRUE,TRUE,TRUE,TRUE));
+		return;
+	}
 	if (psNET_direct_connect) //single_game
 	{
 		SV_Client = CL;

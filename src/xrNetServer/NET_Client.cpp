@@ -4,6 +4,7 @@
 #include "net_server.h"
 #include "net_messages.h"
 #include "NET_Log.h"
+#include "NET_UdpTransport.h"
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -356,6 +357,8 @@ IPureClient::IPureClient(CTimer* timer): net_Statistic(timer)
 #endif // PROFILE_CRITICAL_SECTIONS
 {
 	NET = NULL;
+	udp = NULL;
+	m_udp_standalone = false;
 	net_Address_server = NULL;
 	net_Address_device = NULL;
 	device_timer = timer;
@@ -371,13 +374,17 @@ IPureClient::~IPureClient()
 {
 	xr_delete(pClNetLog);
 	pClNetLog = NULL;
-	psNET_direct_connect = FALSE;
+	UdpDisconnect();
+	if (!m_udp_standalone) psNET_direct_connect = FALSE;
 }
 
 BOOL IPureClient::Connect(LPCSTR options)
 {
 	R_ASSERT(options);
 	net_Disconnected = FALSE;
+
+	if (NetUdp_Enabled() && (!psNET_direct_connect || m_udp_standalone))
+		return UdpConnect(options);
 
 	if (!psNET_direct_connect)
 	{
@@ -763,6 +770,7 @@ BOOL IPureClient::Connect(LPCSTR options)
 
 void IPureClient::Disconnect()
 {
+	UdpDisconnect();
 	if (NET) NET->Close(0);
 
 	// Clean up Host _list_
@@ -997,6 +1005,12 @@ void IPureClient::SendTo_LL(void* data, u32 size, u32 dwFlags, u32 dwTimeout)
 		if (pClNetLog)
 			pClNetLog->LogData(timeServer(), data, size);
 	}
+	if (udp)
+	{
+		net_Statistic.dwBytesSended += size;
+		UdpSend(data, size, dwFlags);
+		return;
+	}
 	DPN_BUFFER_DESC desc;
 
 	desc.dwBufferSize = size;
@@ -1040,6 +1054,7 @@ BOOL IPureClient::net_HasBandwidth()
 	u32 dwTime = TimeGlobal(device_timer);
 	u32 dwInterval = 0;
 	if (net_Disconnected) return FALSE;
+	if (udp) return UdpHasBandwidth();
 
 	if (psNET_ClientUpdate != 0) dwInterval = 1000 / psNET_ClientUpdate;
 	if (psNET_Flags.test(NETFLAG_MINIMIZEUPDATES)) dwInterval = 1000; // approx 3 times per second
@@ -1080,6 +1095,11 @@ BOOL IPureClient::net_HasBandwidth()
 
 void IPureClient::UpdateStatistic()
 {
+	if (udp)
+	{
+		UdpUpdateStatistic();
+		return;
+	}
 	// Query network statistic for this client
 	DPN_CONNECTION_INFO CI;
 	ZeroMemory(&CI, sizeof(CI));
@@ -1092,6 +1112,11 @@ void IPureClient::UpdateStatistic()
 
 void IPureClient::Sync_Thread()
 {
+	if (udp)
+	{
+		Sync_Thread_Udp();
+		return;
+	}
 	MSYS_PING clPing;
 
 	//***** Ping server
@@ -1155,6 +1180,35 @@ void IPureClient::Sync_Thread()
 	}
 }
 
+// UDP clock sync: same MSYS_PING exchange and averaging as the DirectPlay path, but pipelined (one ping every
+// 10 ms, not one per round trip) and with fewer samples, so it completes in ~0.4 s at any RTT. Pings go
+// unreliable and raw (the server answers them before the multipacket layer, as it does for DirectPlay).
+void IPureClient::Sync_Thread_Udp()
+{
+	const u32 kSamples = 32;
+	net_DeltaArray.clear();
+	u32 t0 = TimerAsync(device_timer);
+	while (udp && !net_Disconnected && !net_Syncronised)
+	{
+		MSYS_PING ping;
+		ping.sign1 = 0x12071980;
+		ping.sign2 = 0x26111975;
+		ping.dwTime_ClientSend = TimerAsync(device_timer);
+		UdpSendRaw(&ping, sizeof(ping));
+		Sleep(10);
+		if (net_DeltaArray.size() >= kSamples)
+		{
+			net_Syncronised = TRUE;
+			net_TimeDelta = net_TimeDelta_Calculated;
+		}
+		else if (TimerAsync(device_timer) - t0 > 30000)
+		{
+			Msg("! CLIENT: UDP time sync got only %u/%u samples in 30 s", net_DeltaArray.size(), kSamples);
+			t0 = TimerAsync(device_timer);
+		}
+	}
+}
+
 void IPureClient::Sync_Average()
 {
 	//***** Analyze results
@@ -1204,6 +1258,7 @@ BOOL IPureClient::net_IsSyncronised()
 bool IPureClient::GetServerAddress(ip_address& pAddress, DWORD* pPort)
 {
 	*pPort = 0;
+	if (udp) return UdpGetServerAddress(pAddress, pPort);
 	if (!net_Address_server) return false;
 
 	WCHAR wstrHostname[ 2048 ] = {0};

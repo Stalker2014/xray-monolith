@@ -4,6 +4,7 @@
 #include "NET_Common.h"
 
 struct ip_address;
+class UdpClientTransport;
 
 class XRNETSERVER_API INetQueue
 {
@@ -38,7 +39,20 @@ class XRNETSERVER_API
 	};
 
 	friend void sync_thread(void*);
+	friend class UdpClientTransport;
 protected:
+	// mpnet UDP transport (-mp_transport udp), see NET_UdpTransport.cpp
+	UdpClientTransport* udp;
+	bool m_udp_standalone; // test clients inside a /single worker: do not treat psNET_direct_connect as ours
+	BOOL UdpConnect(LPCSTR options);
+	void UdpDisconnect();
+	void UdpSend(void* data, u32 size, u32 flags);
+	void UdpSendRaw(const void* data, u32 size);
+	void UdpUpdateStatistic();
+	BOOL UdpHasBandwidth();
+	bool UdpGetServerAddress(ip_address& a, DWORD* port);
+	void Sync_Thread_Udp();
+
 	struct HOST_NODE //deprecated...
 	{
 		DPN_APPLICATION_DESC dpAppDesc;

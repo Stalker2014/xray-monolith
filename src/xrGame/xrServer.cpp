@@ -141,14 +141,15 @@ IClient* xrServer::client_Find_Get(ClientID ID)
 	ip_address tmp_ip_address;
 
 
-	if (!psNET_direct_connect)
+	const bool remote = !psNET_direct_connect || NetUdp_IsUdpId(ID.value()); // UDP clients of a /single worker are remote
+	if (remote)
 		GetClientAddress(ID, tmp_ip_address, &dwPort);
 	else
 		tmp_ip_address.set("127.0.0.1");
 
 	IClient* newCL = client_Create();
 	newCL->ID = ID;
-	if (!psNET_direct_connect)
+	if (remote)
 	{
 		newCL->m_cAddress = tmp_ip_address;
 		newCL->m_dwPort = dwPort;
@@ -824,7 +825,7 @@ bool xrServer::CheckAdminRights(const shared_str& user, const shared_str& pass, 
 
 void xrServer::SendTo_LL(ClientID ID, void* data, u32 size, u32 dwFlags, u32 dwTimeout)
 {
-	if ((SV_Client && SV_Client->ID == ID) || (psNET_direct_connect))
+	if ((SV_Client && SV_Client->ID == ID) || (psNET_direct_connect && !NetUdp_IsUdpId(ID.value())))
 	{
 		// optimize local traffic
 		Level().OnMessage(data, size);

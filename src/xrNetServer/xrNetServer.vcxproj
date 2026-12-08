@@ -26,6 +26,12 @@
     <ProjectGuid>{435BAC9A-B225-457D-AB40-C9BD0CC8838C}</ProjectGuid>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
+  <!-- mpnet (UDP transport, repo-root net\) and libsodium (static, /MD build: see build_sodium_md.ps1).
+       MpRoot = the repo root that holds net\ (works from the main engine tree and from _wt\<name> worktrees). -->
+  <PropertyGroup Label="MpNet">
+    <MpRoot Condition="Exists('$(SolutionDir)..\..\net\src\server.cpp')">$(SolutionDir)..\..\</MpRoot>
+    <MpRoot Condition="'$(MpRoot)'=='' And Exists('$(SolutionDir)..\..\..\net\src\server.cpp')">$(SolutionDir)..\..\..\</MpRoot>
+  </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
     <ConfigurationType>StaticLibrary</ConfigurationType>
@@ -358,6 +364,11 @@
     <ClCompile Include="NET_Compressor.cpp" />
     <ClCompile Include="NET_Log.cpp" />
     <ClCompile Include="NET_Server.cpp" />
+    <ClCompile Include="NET_UdpTransport.cpp">
+      <!-- xrCore.h forbids exceptions (and sets _HAS_EXCEPTIONS=0); mpnet itself is built with them -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(MpRoot)net\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <ClCompile Include="stdafx.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='ProfiledDX11|x64'">Create</PrecompiledHeader>
@@ -367,6 +378,21 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="$(MpRoot)net\src\common.cpp;$(MpRoot)net\src\session.cpp;$(MpRoot)net\src\server.cpp;$(MpRoot)net\src\client.cpp;$(MpRoot)net\src\udp_socket.cpp;$(MpRoot)net\src\sim.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <AdditionalIncludeDirectories>$(MpRoot)net\include;$(MpRoot)net\third_party\libsodium\src\libsodium\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>SODIUM_STATIC;NOMINMAX;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)mpnet_%(Filename).obj</ObjectFileName>
+    </ClCompile>
+  </ItemGroup>
+  <ItemDefinitionGroup>
+    <Lib>
+      <AdditionalDependencies>$(MpRoot)_build\sodium-md\Release\libsodium.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Lib>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="NET_UdpTransport.h" />
     <ClInclude Include="ip_filter.h" />
     <ClInclude Include="NET_AuthCheck.h" />
     <ClInclude Include="NET_Client.h" />
