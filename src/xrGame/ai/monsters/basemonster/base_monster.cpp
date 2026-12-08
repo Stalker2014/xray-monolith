@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../../../xrCore/mp_systime.h"
 #include "base_monster.h"
 #include "../../../../xrphysics/PhysicsShell.h"
 #include "../../../hit.h"
@@ -326,6 +327,16 @@ void CBaseMonster::update_enemy_accessible_and_at_home_info()
 	}
 }
 
+extern int g_mp_anim_fix;
+struct mp_anim_in_t { u32 t; u8 act, seq; };
+struct mp_anim_q_t { xr_deque<mp_anim_in_t> q; u32 atk_until = 0; };
+static xr_map<u16, mp_anim_q_t> s_mp_anim_q; // ponytail: keyed by id, never pruned (ids are u16)
+void mp_monster_anim_push(u16 id, u8 act, u8 seq)
+{
+	auto& q = s_mp_anim_q[id].q;
+	q.push_back({Level().timeServer(), act, seq});
+	while (q.size() > 16) q.pop_front();
+} // see ai_stalker.cpp: 0 = stock behaviour, for before/after
 void CBaseMonster::UpdateCL()
 {
 #ifdef DEBUG
@@ -346,6 +357,39 @@ void CBaseMonster::UpdateCL()
 	}
 
 	inherited::UpdateCL();
+
+	if (MP_MIRROR() && g_Alive() && g_mp_anim_fix)
+	{
+		// mp: the state machine never runs on a replica, so m_tAction (which picks the motion in CControlAnimationBase::SelectAnimation)
+		// would stay at stand-idle. Feed it the worker's own m_tAction (replicated input, delayed like the position interpolation);
+		// the engine's animation code then picks the clip. Attack starts arrive as a counter (one-shot) and latch ACT_ATTACK.
+		auto& q = s_mp_anim_q[ID()];
+		const u32 t = Level().timeServer() - g_mp_interp_delay;
+		while (q.q.size() > 1 && q.q[1].t <= t) q.q.pop_front();
+		if (!q.q.empty())
+		{
+			const mp_anim_in_t& in = q.q.front();
+			if (in.t <= t && in.seq != mp_attack_seq)
+			{
+				mp_attack_seq = in.seq;
+				q.atk_until = Device.dwTimeGlobal + 900;
+			}
+			anim().m_tAction = Device.dwTimeGlobal < q.atk_until ? ACT_ATTACK : (EAction)in.act;
+		}
+		static xr_map<u16, u32> s_log;
+		u32& lt = s_log[ID()];
+		if (Device.dwTimeGlobal - lt >= 1000)
+		{
+			lt = Device.dwTimeGlobal;
+			Msg("[mp] cl monster id=%u %s action=%d anim=%d queue=%u", ID(), cName().c_str(), (int)anim().m_tAction, (int)anim().GetCurAnim(), (u32)q.q.size());
+		}
+	}
+	else if (!MP_MIRROR() && Local())
+	{
+		const u8 a = (u8)anim().m_tAction; // worker: count attack starts for the mirrors
+		if (a == (u8)ACT_ATTACK && mp_prev_act != a) ++mp_attack_seq;
+		mp_prev_act = a;
+	}
 
 	if (g_Alive())
 	{

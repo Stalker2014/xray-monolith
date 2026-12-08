@@ -592,6 +592,7 @@ extern float g_mp_rep_radius, g_mp_avatar_radius, g_mp_item_radius;
 extern float g_mp_respawn_s, g_mp_fire_origin_slack, g_mp_fire_range_cap;
 extern int g_mp_fire_log;
 extern int g_mp_rep_hz;
+extern int g_mp_spawn_per_tick;
 extern int g_mp_anim_fix;
 class CCC_MpConnect : public IConsole_Command
 {
@@ -2962,6 +2963,7 @@ void CCC_RegisterCommands()
 	CMD1(CCC_MpConnect, "mp_connect");
 	CMD4(CCC_Float, "mp_rep_radius", &g_mp_rep_radius, 20.f, 1000.f);
 	CMD4(CCC_Integer, "mp_rep_hz", &g_mp_rep_hz, 1, 30);
+	CMD4(CCC_Integer, "mp_spawn_per_tick", &g_mp_spawn_per_tick, 1, 10000);
 	CMD4(CCC_Integer, "mp_anim_fix", &g_mp_anim_fix, 0, 1);
 	CMD4(CCC_Float, "mp_avatar_radius", &g_mp_avatar_radius, 20.f, 1000.f);
 	CMD4(CCC_Float, "mp_item_radius", &g_mp_item_radius, 10.f, 500.f);

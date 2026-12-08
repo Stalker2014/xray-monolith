@@ -2262,6 +2262,16 @@ void CActor::renderable_Render()
 {
 	VERIFY(_valid(XFORM()));
 
+	// mp: a replicated avatar is somebody else's body. The first-person legs/shadow path below creates models and calls Lua
+	// (player_legs_controller__OnCreateLegs) from the render phase, which runs concurrently with the parallel Lua GC thread
+	// (CLevel::LuaGC): that corrupted the Lua heap and crashed the mirror in gc_traverse_* after avatar respawns.
+	if (MP_MIRROR() && Remote())
+	{
+		inherited::renderable_Render();
+		CInventoryOwner::renderable_Render();
+		return;
+	}
+
     // leg shadows are disabled for DX8 and DX9
     bool validRendererForShadow = (::Render->get_generation() == ::Render->GENERATION_R2) && (::Render->get_dx_level() != 0x00090000);
 

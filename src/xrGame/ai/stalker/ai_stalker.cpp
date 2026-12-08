@@ -918,6 +918,15 @@ void CAI_Stalker::net_Export(NET_Packet& P)
 	P.w_stringZ(m_sStartDialog);
 }
 
+struct mp_st_in_t { u32 t; u8 body, mental, mtype; };
+static xr_map<u16, xr_deque<mp_st_in_t>> s_mp_st_q; // ponytail: keyed by id, never pruned (ids are u16)
+void mp_stalker_anim_push(u16 id, u8 b, u8 m, u8 t)
+{
+	auto& q = s_mp_st_q[id];
+	q.push_back({Level().timeServer(), b, m, t});
+	while (q.size() > 16) q.pop_front();
+}
+
 void CAI_Stalker::net_Import(NET_Packet& P)
 {
 	R_ASSERT(Remote());
@@ -960,6 +969,11 @@ void CAI_Stalker::net_Import(NET_Packet& P)
 	P.r_float();
 
 	P.r_stringZ(m_sStartDialog);
+
+	{ // mp: animation inputs appended by xrServer::mp_ReplicateTo (mp_write_anim_inputs), always present
+		const u8 b = P.r_u8(), m = P.r_u8(), t = P.r_u8();
+		mp_stalker_anim_push(ID(), b, m, t);
+	}
 
 	setVisible(TRUE);
 	setEnabled(TRUE);
@@ -1053,7 +1067,14 @@ void CAI_Stalker::UpdateCL()
 				vel.div(dt);
 				an.speed = an.speed * 0.85f + vel.magnitude() * 0.15f; // smooth: per-frame deltas jitter
 			}
-			movement().mp_force_state(eBodyStateStand, eMentalStateFree, an.speed > 3.2f ? eMovementTypeRun : an.speed > 0.4f ? eMovementTypeWalk : eMovementTypeStand);
+			// the worker's own movement manager state (replicated input, delayed like the position interpolation), speed only as a fallback
+			auto& q = s_mp_st_q[ID()];
+			const u32 tq = Level().timeServer() - g_mp_interp_delay;
+			while (q.size() > 1 && q[1].t <= tq) q.pop_front();
+			if (!q.empty())
+				movement().mp_force_state((EBodyState)q.front().body, (EMentalState)q.front().mental, (EMovementType)q.front().mtype);
+			else
+				movement().mp_force_state(eBodyStateStand, eMentalStateFree, an.speed > 3.2f ? eMovementTypeRun : an.speed > 0.4f ? eMovementTypeWalk : eMovementTypeStand);
 			movement().m_body.current.yaw = movement().m_body.target.yaw = NET_Last.o_model;
 			movement().m_head.current.yaw = movement().m_head.target.yaw = NET_Last.o_model;
 		}

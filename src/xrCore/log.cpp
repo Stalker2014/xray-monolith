@@ -108,6 +108,55 @@ void mp_attach_console(const char* title)
 	WriteConsoleA(s_mpCon, banner, DWORD(sizeof(banner) - 1), &w, nullptr);
 }
 
+// The console is written by its own thread: WriteConsole blocks while conhost is busy (e.g. the whole machine is loaded by a
+// crashing client writing its dump), and when it ran on the worker's tick thread that stalled the tick for 10+ seconds.
+// Bounded queue; when it is full lines are dropped (they are all in the log file anyway) and counted.
+#include <mutex>
+#include <condition_variable>
+#include <deque>
+#include <thread>
+struct mp_con_q_t
+{
+	std::mutex m;
+	std::condition_variable cv;
+	std::deque<std::string> q;
+	size_t dropped = 0;
+	bool started = false;
+};
+static mp_con_q_t* s_mpq = new mp_con_q_t; // never destroyed: the writer thread outlives static destruction
+
+static void mp_console_enqueue(std::string&& line)
+{
+	std::lock_guard<std::mutex> g(s_mpq->m);
+	if (!s_mpq->started)
+	{
+		s_mpq->started = true;
+		std::thread([]() {
+			std::deque<std::string> local;
+			for (;;)
+			{
+				size_t dropped;
+				{
+					std::unique_lock<std::mutex> lk(s_mpq->m);
+					s_mpq->cv.wait(lk, [] { return !s_mpq->q.empty(); });
+					local.swap(s_mpq->q);
+					dropped = s_mpq->dropped;
+					s_mpq->dropped = 0;
+				}
+				std::string out;
+				if (dropped) out = "! [mp] console: " + std::to_string(dropped) + " lines dropped (console too slow; see the log file)\r\n";
+				for (auto& l : local) out += l;
+				local.clear();
+				DWORD w;
+				WriteConsoleA(s_mpCon, out.data(), DWORD(out.size()), &w, nullptr);
+			}
+		}).detach();
+	}
+	if (s_mpq->q.size() >= 4000) { s_mpq->dropped++; return; }
+	s_mpq->q.push_back(std::move(line));
+	s_mpq->cv.notify_one();
+}
+
 static void mp_console_write(const char* line)
 {
 	// first char may be a console mark ('!' warning, '*' info, '-' ok, '~' ...)
@@ -122,8 +171,7 @@ static void mp_console_write(const char* line)
 	GetLocalTime(&st);
 	const int n = _snprintf_s(buf, sizeof(buf), _TRUNCATE, "\x1b[90m%02d:%02d:%02d %s%s\x1b[0m\r\n", st.wHour, st.wMinute,
 	                          st.wSecond, col, line);
-	DWORD w;
-	if (n > 0) WriteConsoleA(s_mpCon, buf, DWORD(n), &w, nullptr);
+	if (n > 0) mp_console_enqueue(std::string(buf, size_t(n)));
 }
 
 BOOL logTimestamps = FALSE;

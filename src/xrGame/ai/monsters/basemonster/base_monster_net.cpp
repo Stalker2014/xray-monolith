@@ -59,6 +59,7 @@ void CBaseMonster::net_Export(NET_Packet& P)
 	}
 }
 
+void mp_monster_anim_push(u16 id, u8 act, u8 seq);
 void CBaseMonster::net_Import(NET_Packet& P)
 {
 	R_ASSERT(Remote());
@@ -108,6 +109,10 @@ void CBaseMonster::net_Import(NET_Packet& P)
 		P.r(&f1, sizeof(f1));
 	}
 
+	{ // mp: animation inputs appended by xrServer::mp_ReplicateTo (mp_write_anim_inputs), always present
+		const u8 act = P.r_u8(), seq = P.r_u8();
+		mp_monster_anim_push(ID(), act, seq);
+	}
 
 	setVisible(TRUE);
 	setEnabled(TRUE);

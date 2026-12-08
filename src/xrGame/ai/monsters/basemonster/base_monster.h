@@ -101,6 +101,8 @@ public:
 	virtual BOOL net_SaveRelevant();
 	virtual void net_Export(NET_Packet& P);
 	virtual void net_Import(NET_Packet& P);
+	u8 mp_attack_seq = 0; // mp: worker counts attack starts (one-shot event for mirrors); mirror: last seen
+	u8 mp_prev_act = 0;
 	virtual void net_Relcase(CObject* O);
 
 	//save/load server serialization

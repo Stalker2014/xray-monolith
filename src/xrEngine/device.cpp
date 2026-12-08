@@ -400,6 +400,7 @@ void mt_FreezeThread(void *ptr) {
 }
 
 #include <algorithm>
+#include <thread>
 #include "../xrCore/mp_systime.h"
 
 // mp: ops/test hook, run console commands from mp_cmd.txt (cwd) then delete it. Headless workers and mirror clients.
@@ -451,6 +452,33 @@ void CRenderDevice::on_idle()
 		static LARGE_INTEGER s_frame_start = {}, s_hb = {};
 		static xr_vector<float> s_work_ms;
 
+		// mp (opt-in, -mp_stall_dump): watchdog writes a minidump of this process when the main frame counter does not advance for 300 ms
+		static volatile u32 s_wd_frame = 0;
+		s_wd_frame = dwFrame;
+		static const bool s_wd = []() {
+			if (!strstr(Core.Params, "-mp_stall_dump")) return false;
+			std::thread([]() {
+				typedef BOOL(WINAPI * MDW)(HANDLE, DWORD, HANDLE, int, void*, void*, void*);
+				MDW fn = (MDW)GetProcAddress(LoadLibraryA("dbghelp.dll"), "MiniDumpWriteDump");
+				u32 last = 0, n = 0, steady = 0; ULONGLONG t0 = GetTickCount64();
+				for (;;)
+				{
+					Sleep(15);
+					const u32 f = s_wd_frame;
+					if (f != last) { last = f; steady++; t0 = GetTickCount64(); continue; }
+					if (GetTickCount64() - t0 > 300 && n < 4 && fn && g_pGameLevel && steady > 600)
+					{
+						char nm[64]; xr_sprintf(nm, "mp_stall_%u.mdmp", n++);
+						HANDLE h = CreateFileA(nm, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+						fn(GetCurrentProcess(), GetCurrentProcessId(), h, 0x1 /*WithDataSegs*/ | 0x1000 /*ThreadInfo*/, 0, 0, 0);
+						CloseHandle(h);
+						while (s_wd_frame == f) Sleep(15);
+					}
+				}
+			}).detach();
+			return true;
+		}();
+		(void)s_wd;
 		LARGE_INTEGER now;
 		QueryPerformanceCounter(&now);
 		static xr_vector<float> s_sys_ms[MP_SYS_COUNT];
