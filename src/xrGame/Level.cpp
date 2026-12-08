@@ -1041,6 +1041,26 @@ void CLevel::OnFrame()
 				}
 			}
 		}
+		{
+			// mp combat: scheduled shots (mp_fire_at / mp_fire_obj), one per period, aimed from the eye of our authoritative avatar
+			extern int g_mp_fire_left, g_mp_fire_obj; extern u32 g_mp_fire_t, g_mp_fire_period; extern Fvector g_mp_fire_pt; extern char g_mp_fire_sect[24];
+			extern void mp_send_fire(const Fvector&, const Fvector&, LPCSTR);
+			if (g_mp_fire_left > 0 && g_mp_avatar_known && Device.dwTimeGlobal - g_mp_fire_t >= g_mp_fire_period)
+			{
+				Fvector o = g_mp_avatar_pos, tgt = g_mp_fire_pt;
+				o.y += 1.6f;
+				CObject* fo = g_mp_fire_obj ? Objects.net_Find(u16(g_mp_fire_obj)) : nullptr;
+				if (g_mp_fire_obj && !fo) { Msg("! [mp] cl fire: object %d unknown", g_mp_fire_obj); g_mp_fire_left = 0; }
+				else
+				{
+					if (fo) { tgt = fo->Position(); tgt.y += 1.0f; }
+					Fvector d; d.sub(tgt, o);
+					if (d.magnitude() > 0.01f) { d.normalize(); mp_send_fire(o, d, g_mp_fire_sect); }
+					g_mp_fire_t = Device.dwTimeGlobal;
+					g_mp_fire_left--;
+				}
+			}
+		}
 		for (u32 i = 0; !have && i < Objects.o_count(); ++i)
 			if (CAI_Stalker* st = smart_cast<CAI_Stalker*>(Objects.o_get_by_iterator(i))) { at = st->Position(); have = TRUE; }
 		extern Fvector g_mp_cam; // dx, dy, dz of the camera from the followed avatar, and dir.y (g_mp_cam is set by mp_cam)

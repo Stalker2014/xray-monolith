@@ -589,6 +589,8 @@ public:
 
 // mp: replicator radius (worker) and mp_connect <ip[:port]> (mirror client)
 extern float g_mp_rep_radius, g_mp_avatar_radius, g_mp_item_radius;
+extern float g_mp_respawn_s, g_mp_fire_origin_slack, g_mp_fire_range_cap;
+extern int g_mp_fire_log;
 extern int g_mp_rep_hz;
 extern int g_mp_anim_fix;
 class CCC_MpConnect : public IConsole_Command
@@ -803,6 +805,51 @@ public:
 	}
 };
 
+
+// mp mirror combat (docs/protocol.md 13.5). mp_fire_at x y z [count] [section] / mp_fire_obj <object id> [count] [section]:
+// shoot from the avatar's eye (g_mp_avatar_pos + 1.6 m up) at a point / at a replicated object; count shots 150 ms apart (Level.cpp).
+float g_mp_health = 100.f;
+BOOL g_mp_dead = FALSE;
+u32 g_mp_fx_count = 0;
+int g_mp_fire_left = 0;
+u32 g_mp_fire_t = 0;
+int g_mp_fire_obj = 0; // 0 = fixed point
+Fvector g_mp_fire_pt = {0, 0, 0};
+char g_mp_fire_sect[24] = "wpn_ak74";
+u32 g_mp_fire_period = 150;
+void mp_send_fire(const Fvector& o, const Fvector& d, LPCSTR sect)
+{
+	NET_Packet P;
+	P.w_begin(M_MP_FIRE);
+	P.w_vec3(o);
+	P.w_vec3(d);
+	u8 n = u8(xr_strlen(sect));
+	P.w_u8(n);
+	P.w(sect, n);
+	Level().Send(P, net_flags(TRUE, TRUE));
+	Level().Flush_Send_Buffer();
+}
+class CCC_MpFire : public IConsole_Command
+{
+	int m_mode; // 0 at point, 1 at object
+public:
+	CCC_MpFire(LPCSTR N, int mode) : IConsole_Command(N), m_mode(mode) {}
+	virtual void Execute(LPCSTR args)
+	{
+		if (!MP_MIRROR()) { Log("!mp fire: mirror client only"); return; }
+		Fvector p = {0, 0, 0}; int id = 0, cnt = 1, used = 0;
+		char sect[24] = "wpn_ak74";
+		if (m_mode == 0) { if (sscanf(args, "%f %f %f%n", &p.x, &p.y, &p.z, &used) != 3) { Log("!usage: mp_fire_at x y z [count] [section]"); return; } }
+		else if (sscanf(args, "%d%n", &id, &used) != 1) { Log("!usage: mp_fire_obj <object id> [count] [section]"); return; }
+		sscanf(args + used, "%d %23s", &cnt, sect); // optional: count, section
+		g_mp_fire_obj = m_mode == 1 ? id : 0;
+		g_mp_fire_pt = p;
+		g_mp_fire_left = _max(cnt, 1);
+		g_mp_fire_t = 0;
+		xr_strcpy(g_mp_fire_sect, sect);
+		Msg("[mp] cl fire %s x%d %s", m_mode ? "obj" : "at", g_mp_fire_left, sect);
+	}
+};
 
 // mp (worker): mp_kill <entity id> kills an online creature; mp_release <entity id> removes any entity (A-Life release). Test hooks
 // for the replicated death/destroy paths.
@@ -2902,6 +2949,12 @@ void CCC_RegisterCommands()
 	CMD2(CCC_MpMove, "mp_move", 0);
 	CMD2(CCC_MpMove, "mp_goto", 1);
 	CMD2(CCC_MpMove, "mp_stop", 2);
+	CMD2(CCC_MpFire, "mp_fire_at", 0);
+	CMD2(CCC_MpFire, "mp_fire_obj", 1);
+	CMD4(CCC_Integer, "mp_fire_log", &g_mp_fire_log, 0, 1);
+	CMD4(CCC_Float, "mp_respawn_s", &g_mp_respawn_s, 0.5f, 600.f);
+	CMD4(CCC_Float, "mp_fire_origin_slack", &g_mp_fire_origin_slack, 0.5f, 50.f);
+	CMD4(CCC_Float, "mp_fire_range_cap", &g_mp_fire_range_cap, 10.f, 2000.f);
 	CMD4(CCC_Float, "mp_walk_speed", &g_mp_walk_speed, 0.5f, 100.f);
 	extern float g_mp_max_speed, g_mp_teleport_limit;
 	CMD4(CCC_Float, "mp_max_speed", &g_mp_max_speed, 1.f, 100.f);

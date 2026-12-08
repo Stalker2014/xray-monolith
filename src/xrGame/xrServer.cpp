@@ -45,6 +45,10 @@ xrClientData::xrClientData() :
 	mp_log_t = 0;
 	mp_avatar_eid = 0xffff;
 	mp_tick = 0;
+	mp_last_fire = 0;
+	mp_health = 100.f;
+	mp_dead_av = FALSE;
+	mp_death_t = 0;
 	Clear();
 }
 
@@ -524,6 +528,20 @@ u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadc
 			P.r_vec3(v);
 			CL->mp_req = v; // ponytail: not atomic with the flag; a torn read costs one rejected/odd step
 			CL->mp_req_set = TRUE;
+		}
+		break;
+	case M_MP_FIRE:
+		if (CL && CL->mp_remote && P.r_elapsed() >= 2 * sizeof(Fvector) + 1)
+		{
+			xrClientData::mp_fire_t f;
+			P.r_vec3(f.o);
+			P.r_vec3(f.d);
+			u8 n = P.r_u8();
+			if (n == 0 || n >= sizeof(f.sect) || P.r_elapsed() < n) break; // bad section length: drop
+			P.r(f.sect, n);
+			f.sect[n] = 0;
+			xrCriticalSection::raii g(&CL->mp_fire_cs);
+			if (CL->mp_fire_q.size() < 8) CL->mp_fire_q.push_back(f); // cap: a flood costs memory only up to this
 		}
 		break;
 	case M_UPDATE:

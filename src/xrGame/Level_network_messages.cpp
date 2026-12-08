@@ -136,8 +136,34 @@ void CLevel::ClientReceive()
 			{
 				extern Fvector g_mp_avatar_pos;
 				extern BOOL g_mp_avatar_known;
+				extern float g_mp_health;
+				extern BOOL g_mp_dead;
 				P->r_vec3(g_mp_avatar_pos);
 				g_mp_avatar_known = TRUE;
+				if (P->r_elapsed() >= 5) // health + dead flag (older workers send the position only)
+				{
+					const float h = P->r_float();
+					const BOOL dead = (P->r_u8() & 1) ? TRUE : FALSE;
+					if (h != g_mp_health || dead != g_mp_dead) Msg("[mp] cl health %.0f -> %.0f%s", g_mp_health, h, dead ? " DEAD" : "");
+					g_mp_health = h;
+					g_mp_dead = dead;
+				}
+			}
+			break;
+		case M_MP_FX:
+			{
+				if (P->r_elapsed() < 2 + 12 + 12 + 1 + 2 + 4) break;
+				u16 shooter = P->r_u16(), target;
+				Fvector o, e;
+				P->r_vec3(o);
+				P->r_vec3(e);
+				u8 kind = P->r_u8();
+				target = P->r_u16();
+				float dmg = P->r_float();
+				extern u32 g_mp_fx_count;
+				g_mp_fx_count++;
+				Msg("[mp] cl fx shooter=%u kind=%s target=%u dmg=%.0f from=(%.1f,%.1f,%.1f) to=(%.1f,%.1f,%.1f)", shooter,
+				    kind == 3 ? "avatar" : kind == 2 ? "npc" : kind == 1 ? "world" : "miss", target, dmg, o.x, o.y, o.z, e.x, e.y, e.z);
 			}
 			break;
 		case M_UPDATE:
