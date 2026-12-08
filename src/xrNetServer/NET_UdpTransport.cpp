@@ -6,6 +6,7 @@
 
 #include <mpnet/server.h>
 #include <mpnet/client.h>
+#include <mpnet/files.h>
 
 #include <winsock2.h>
 #include <mmsystem.h>
@@ -21,6 +22,15 @@
 int g_net_udp_active = 0;
 
 static const char* kTag = "[mp-udp]";
+
+// Session info (level name + version). Server: set by the game (NetUdp_SetSessionInfo), pushed to every UDP client by mpnet.
+// Client: filled from the server's SESSION_INFO message (NetUdp_GetSessionInfo). Lock order: g_sinfo_m, then a transport's m.
+static std::mutex g_sinfo_m;
+static mpnet::SessionInfo g_sinfo_srv;
+static bool g_sinfo_srv_set = false;
+static class UdpServerTransport* g_srv_transport = nullptr;
+static mpnet::SessionInfo g_sinfo_cli;
+static bool g_sinfo_cli_set = false;
 static const u32 kDefaultPort = 27015;
 // ponytail: MSYS_ECHO is a test-only system message, answered by the transport itself (see NetUdp_SelfTest)
 static const u32 kEchoSign2 = 0x31337EC0;
@@ -204,11 +214,11 @@ public:
 	std::atomic<bool> stop{false};
 	std::vector<UdpEvent> evs;
 	std::map<u32, time_t> bans; // ip (host order) -> until; guarded by m
-	std::set<mpnet::PublicKey> allow;
-	std::string allowPath;
-	FILETIME allowStamp = {};
+	std::unique_ptr<mpnet::AllowlistFile> allowFile; // hot-reloaded, polled once a second
+	std::unique_ptr<mpnet::BanFile> banFile;         // key bans and IP bans survive a restart
 	u64 nextAllowCheck = 0;
 	bool open = false;
+	bool enroll = false;
 	// test hooks (-mp_net_test_kick <s> | -mp_net_test_ban <s>): kick (or ban, then kick) the first client <s> s after it connects
 	int testMode = 0;
 	u32 testSec = 0;
@@ -227,9 +237,13 @@ public:
 		open = Param("-mp_open", v, sizeof(v));
 		if (Param("-mp_net_test_kick", v, sizeof(v))) { testMode = 1; testSec = u32(atoi(v)); }
 		else if (Param("-mp_net_test_ban", v, sizeof(v))) { testMode = 2; testSec = u32(atoi(v)); }
-		allowPath = ResolvePath(Param("-mp_allowlist", v, sizeof(v)) ? v : "allowlist.txt");
+		std::string allowPath = ResolvePath(Param("-mp_allowlist", v, sizeof(v)) ? v : "allowlist.txt");
+		allowFile.reset(new mpnet::AllowlistFile(allowPath));
+		banFile.reset(new mpnet::BanFile(ResolvePath(Param("-mp_banfile", v, sizeof(v)) ? v : "bans.txt")));
+		enroll = !open && Param("-mp_open_enroll", v, sizeof(v)); // DEV ONLY: unknown keys are appended to the allowlist
 		cfg.maxClients = maxClients;
 		cfg.allowlistEnabled = !open;
+		cfg.openEnroll = enroll;
 		sock = mpnet::createUdpSocket(0, u16(port));
 		if (!sock)
 		{
@@ -250,10 +264,26 @@ public:
 			auto it = bans.find(a.ip); // called from update(), m is held
 			return it != bans.end() && it->second > time(nullptr);
 		};
+		srv->onEnroll = [this](const mpnet::PublicKey& k, const mpnet::Address& a) { // called from update(), m is held
+			Msg("! %s -mp_open_enroll: adding unknown key %s from %s to %s (DEV ONLY, anyone can join)", kTag, k.hex().c_str(), a.toString().c_str(),
+			    allowFile->path().c_str());
+			if (!allowFile->enroll(k, "enrolled " + a.toString())) Msg("! %s cannot append to %s", kTag, allowFile->path().c_str());
+		};
 		for (IBannedClient* b : S->BannedAddresses) bans[FromIp(b->HAddr)] = b->BanTime;
+		{
+			mpnet::BanFile::Data d = banFile->load();
+			for (auto& k : d.keys) srv->banKey(k);
+			for (auto& i : d.ips) bans[i.ip] = i.until ? time_t(i.until) : time_t(0x7FFFFFFF);
+			if (d.keys.size() || d.ips.size() || d.bad) Msg("* %s ban file %s: %u keys, %u ips (%d bad lines)", kTag, banFile->path().c_str(), u32(d.keys.size()), u32(d.ips.size()), d.bad);
+		}
 		ReloadAllowlist(true);
-		Msg("* %s listening on udp port %u, server key %s, %s (max %u clients)", kTag, port,
-		    cfg.identity.pub.hex().c_str(), open ? "allowlist OFF (-mp_open)" : ("allowlist " + allowPath).c_str(), maxClients);
+		Msg("* %s listening on udp port %u, server key %s, %s%s (max %u clients)", kTag, port, cfg.identity.pub.hex().c_str(),
+		    open ? "allowlist OFF (-mp_open)" : ("allowlist " + allowFile->path()).c_str(), enroll ? ", OPEN ENROLL (dev only)" : "", maxClients);
+		{
+			std::lock_guard<std::mutex> g(g_sinfo_m);
+			if (g_sinfo_srv_set) srv->setSessionInfo(g_sinfo_srv);
+			g_srv_transport = this;
+		}
 		g_net_udp_active++;
 		FastTimers();
 		th = std::thread([this] { Run(); });
@@ -266,6 +296,10 @@ public:
 		stop = true;
 		th.join();
 		{
+			std::lock_guard<std::mutex> g(g_sinfo_m);
+			if (g_srv_transport == this) g_srv_transport = nullptr;
+		}
+		{
 			std::lock_guard<std::mutex> g(m);
 			srv->shutdown();
 			for (int i = 0; i < 3; i++) srv->update(NowUs());
@@ -277,40 +311,20 @@ public:
 		Msg("* %s server stopped", kTag);
 	}
 
-	// allowlist.txt: one hex public key per line, '#' starts a comment. Re-read when the file changes.
+	// allowlist.txt: one hex public key per line, '#' starts a comment. Polled (mtime/size) once a second: keys added to the file are
+	// allowed, keys removed are revoked and their live sessions kicked, without a restart. Caller holds m (or is Start).
 	void ReloadAllowlist(bool force)
 	{
 		if (open) return;
-		WIN32_FILE_ATTRIBUTE_DATA fa;
-		if (!GetFileAttributesExA(allowPath.c_str(), GetFileExInfoStandard, &fa))
+		mpnet::AllowlistFile::Delta d = allowFile->sync(*srv, force);
+		if (!d.loaded)
 		{
-			if (force) Msg("! %s allowlist %s not found: nobody can connect (use -mp_open for tests)", kTag, allowPath.c_str());
+			if (force) Msg("! %s allowlist %s not found: nobody can connect%s", kTag, allowFile->path().c_str(), enroll ? " until the first enrolls" : " (use -mp_open or -mp_open_enroll for tests)");
 			return;
 		}
-		if (!force && !CompareFileTime(&fa.ftLastWriteTime, &allowStamp)) return;
-		allowStamp = fa.ftLastWriteTime;
-		std::string txt;
-		if (!ReadText(allowPath, txt)) return;
-		std::set<mpnet::PublicKey> now;
-		size_t pos = 0;
-		while (pos <= txt.size())
-		{
-			size_t e = txt.find('\n', pos);
-			if (e == std::string::npos) e = txt.size();
-			std::string line = txt.substr(pos, e - pos);
-			pos = e + 1;
-			size_t h = line.find('#');
-			if (h != std::string::npos) line.resize(h);
-			line = Trim(line);
-			if (line.empty()) continue;
-			mpnet::PublicKey k;
-			if (mpnet::PublicKey::fromHex(line, k)) now.insert(k);
-			else Msg("! %s allowlist: bad line ignored", kTag);
-		}
-		for (auto& k : allow) if (!now.count(k)) srv->revoke(k); // also kicks
-		for (auto& k : now) srv->allow(k);
-		allow.swap(now);
-		Msg("* %s allowlist loaded: %u keys", kTag, u32(allow.size()));
+		if (force || d.added.size() || d.removed.size())
+			Msg("* %s allowlist loaded: %u keys (+%u -%u)%s", kTag, u32(allowFile->size()), u32(d.added.size()), u32(d.removed.size()),
+			    allowFile->badLines() ? " (bad lines ignored)" : "");
 	}
 
 	void Run()
@@ -445,17 +459,23 @@ public:
 	{
 		std::lock_guard<std::mutex> g(m);
 		bans[ip] = until;
+		if (banFile) banFile->addIp(ip, long long(until), "engine ban");
 	}
 	void UnbanIp(u32 ip)
 	{
 		std::lock_guard<std::mutex> g(m);
 		bans.erase(ip);
+		if (banFile) banFile->removeIp(ip);
 	}
 	void BanKeyOf(ClientID id)
 	{
 		std::lock_guard<std::mutex> g(m);
 		mpnet::PublicKey k;
-		if (srv && srv->clientInfo(id.value() - kUdpIdBase, &k, nullptr)) srv->banKey(k);
+		if (srv && srv->clientInfo(id.value() - kUdpIdBase, &k, nullptr))
+		{
+			srv->banKey(k);
+			if (banFile) banFile->addKey(k, "engine ban"); // ponytail: permanent; remove the line to unban
+		}
 	}
 };
 
@@ -532,6 +552,7 @@ public:
 	std::string serverHost;
 	mpnet::Address addr;
 	std::function<void(const u8*, u32)> onEcho; // test hook, called from the pump thread
+	std::string hostPort;                       // key of the known_servers entry
 
 	explicit UdpClientTransport(IPureClient* c) : C(c) {}
 	~UdpClientTransport() { Stop(); }
@@ -555,8 +576,10 @@ public:
 		char v[260];
 		mpnet::Identity id;
 		if (!LoadOrCreateIdentity(ResolvePath(Param("-mp_identity", v, sizeof(v)) ? v : "identity.key"), id)) return false;
+		// Pin sources, strongest first: -mp_pin / -mp_pin_file (explicit), then the known_servers file entry for host:port,
+		// else trust on first use and remember the key. A key that differs from a pin is a hard failure, never auto-updated.
 		mpnet::PublicKey pin;
-		bool pinned = false;
+		bool pinned = false, fromFile = false;
 		if (Param("-mp_pin", v, sizeof(v))) pinned = mpnet::PublicKey::fromHex(v, pin);
 		else if (Param("-mp_pin_file", v, sizeof(v)))
 		{
@@ -566,6 +589,17 @@ public:
 		if ((Param("-mp_pin", v, sizeof(v)) || Param("-mp_pin_file", v, sizeof(v))) && !pinned)
 		{
 			Msg("! %s pinned server key is invalid", kTag);
+			return false;
+		}
+		char ports[16];
+		xr_sprintf(ports, sizeof(ports), ":%u", port);
+		hostPort = std::string(host) + ports;
+		mpnet::KnownServers known(ResolvePath(Param("-mp_known_servers", v, sizeof(v)) ? v : "known_servers.txt"));
+		fromFile = !pinned && known.lookup(hostPort, pin);
+		pinned = pinned || fromFile;
+		if (!pinned && Param("-mp_require_pin", v, sizeof(v)))
+		{
+			Msg("! %s no pin for %s and -mp_require_pin is set (add it to %s or pass -mp_pin)", kTag, hostPort.c_str(), known.path().c_str());
 			return false;
 		}
 		sock = mpnet::createUdpSocket(0, 0);
@@ -583,6 +617,16 @@ public:
 			UdpEvent e; e.t = UdpEvent::Disc; e.reason = r; evs.push_back(std::move(e));
 		};
 		cl->onQueued = [](uint32_t pos) { Msg("* %s server queue position %u", kTag, pos); };
+		cl->onSessionInfo = [](const mpnet::SessionInfo& si) { // pump thread, m held
+			Msg("* %s session info: level '%s' version '%s'", kTag, si.level.c_str(), si.version.c_str());
+			std::lock_guard<std::mutex> g(g_sinfo_m);
+			g_sinfo_cli = si;
+			g_sinfo_cli_set = true;
+		};
+		{
+			std::lock_guard<std::mutex> g(g_sinfo_m);
+			g_sinfo_cli_set = false;
+		}
 		u64 t0 = NowUs();
 		cl->connect(addr, id, pinned ? &pin : nullptr, t0);
 		FastTimers();
@@ -601,6 +645,10 @@ public:
 				std::lock_guard<std::mutex> g(m);
 				mpnet::Reason r = cl->disconnectReason();
 				Msg("! %s connect failed: %s", kTag, mpnet::reasonName(r));
+				if (r == mpnet::Reason::ServerKeyMismatch)
+					Msg("! %s SERVER KEY CHANGED for %s: expected %s, server presented %s. Refusing to connect. If the server key was rotated on purpose, "
+					    "verify the new key out of band and replace/remove the line in %s (or pass the new -mp_pin).",
+					    kTag, hostPort.c_str(), pin.hex().c_str(), cl->serverKey().hex().c_str(), known.path().c_str());
 				if (r == mpnet::Reason::ServerFull) C->OnSessionFull();
 				else if (r == mpnet::Reason::HandshakeTimeout) C->OnInvalidHost();
 				else C->OnConnectRejected();
@@ -609,8 +657,13 @@ public:
 			Sleep(1);
 		}
 		std::lock_guard<std::mutex> g(m);
+		const char* how = !pinned ? " (first use, remembered)" : fromFile ? " (pinned, known_servers)" : " (pinned)";
+		if (!pinned)
+		{
+			if (!known.remember(hostPort, cl->serverKey())) how = " (first use, CANNOT write known_servers: not remembered)";
+		}
 		Msg("* %s connected to %s:%u in %u ms, id %u, server key %s%s", kTag, host, port, u32((NowUs() - t0) / 1000),
-		    cl->clientId(), cl->serverKey().hex().c_str(), pinned ? " (pinned)" : " (TOFU, not pinned)");
+		    cl->clientId(), cl->serverKey().hex().c_str(), how);
 		return true;
 	}
 
@@ -758,6 +811,39 @@ bool IPureClient::UdpGetServerAddress(ip_address& a, DWORD* port)
 }
 
 void IPureClient::UdpSendRaw(const void* data, u32 size) { udp->Send(data, size, 0); }
+
+//------------------------------------------------------------------------------ session info
+
+void NetUdp_SetSessionInfo(const char* level, const char* version)
+{
+	std::lock_guard<std::mutex> g(g_sinfo_m);
+	g_sinfo_srv.level = level ? level : "";
+	g_sinfo_srv.version = version ? version : "";
+	g_sinfo_srv_set = true;
+	if (g_srv_transport)
+	{
+		std::lock_guard<std::mutex> g2(g_srv_transport->m);
+		if (g_srv_transport->srv) g_srv_transport->srv->setSessionInfo(g_sinfo_srv); // every connected UDP client gets it
+	}
+}
+
+bool NetUdp_GetSessionInfo(std::string& level, std::string& version, u32 wait_ms)
+{
+	for (u32 waited = 0;; waited += 5)
+	{
+		{
+			std::lock_guard<std::mutex> g(g_sinfo_m);
+			if (g_sinfo_cli_set)
+			{
+				level = g_sinfo_cli.level;
+				version = g_sinfo_cli.version;
+				return true;
+			}
+		}
+		if (waited >= wait_ms) return false;
+		Sleep(5);
+	}
+}
 
 //------------------------------------------------------------------------------ self test
 
