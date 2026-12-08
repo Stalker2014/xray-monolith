@@ -121,7 +121,12 @@ void CControlAnimationBase::update()
 	}
 
 	SelectAnimation();
-	SelectVelocities();
+	if (m_mp_replica)
+	{ // mp: replica plays the worker clip at the worker clip speed; no path, so no velocity driven selection
+		cur_anim_info().speed._set_target(m_mp_speed);
+		set_animation_speed();
+	}
+	else SelectVelocities();
 
 	// применить
 	if (prev_motion != cur_anim_info().get_motion())

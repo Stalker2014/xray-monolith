@@ -390,6 +390,7 @@ void CBaseMonster::net_Destroy()
 	// функция должена быть вызвана перед inherited
 	if (m_controlled) m_controlled->on_destroy();
 	if (StateMan) StateMan->critical_finalize();
+	{ extern void mp_monster_anim_forget(u16); mp_monster_anim_forget(ID()); } // mp: prune the mirror animation queue
 
 	inherited::net_Destroy();
 

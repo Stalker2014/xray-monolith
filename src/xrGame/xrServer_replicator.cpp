@@ -125,12 +125,19 @@ static void mp_write_anim_inputs(NET_Packet& P, CSE_Abstract* E)
 		P.w_u8(s ? (u8)s->movement().body_state() : 0);
 		P.w_u8(s ? (u8)s->movement().mental_state() : 0);
 		P.w_u8(s ? (u8)s->movement().movement_type() : 0);
+		P.w_float(s ? s->movement().head_orientation().current.yaw : 0.f); // sight/head direction: danger-mode legs/strafe pick the direction against it
 	}
 	else if (smart_cast<CSE_ALifeMonsterBase*>(E) || smart_cast<CSE_ALifeMonsterZombie*>(E))
 	{
 		CBaseMonster* m = smart_cast<CBaseMonster*>(Level().Objects.net_Find(E->ID));
 		P.w_u8(m ? (u8)m->anim().m_tAction : 0);
 		P.w_u8(m ? m->mp_attack_seq : 0);
+		P.w_u8(m ? (u8)m->anim().GetCurAnim() : 0xff); // the clip the worker plays (turn-in-place, specials), 0xff = none
+		P.w_u8(m ? m->anim().cur_anim_info().index : 0);
+		{ // clip speed scale the worker applies (physical speed vs authored linear velocity); 0 = natural. Without it the replica slides
+			const float sp = m ? m->anim().cur_anim_info().speed._get_target() : -1.f;
+			P.w_u8(sp < 0.f ? 0 : (u8)_min(255, _max(1, iFloor(sp * 50.f + 0.5f))));
+		}
 	}
 }
 

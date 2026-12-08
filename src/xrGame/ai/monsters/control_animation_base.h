@@ -241,8 +241,25 @@ public:
 	void clear_override_animation();
 	EMotionAnim get_override_animation() const { return m_override_animation; }
 	bool has_override_animation() const { return get_override_animation() != eAnimUndefined; }
+	// mp: a mirror replica plays the worker's motion (and variant) directly; an unknown motion clears it
+	void mp_set_motion(u32 anim, u32 index, float speed = -1.f)
+	{
+		if (anim >= eAnimCount || !m_anim_storage[anim])
+		{
+			m_override_animation = eAnimUndefined;
+			m_override_animation_index = (u32)-1;
+			m_mp_replica = false;
+			return;
+		}
+		m_override_animation = (EMotionAnim)anim;
+		m_override_animation_index = (index < m_anim_storage[anim]->count) ? index : (u32)-1;
+		m_mp_speed = speed;
+		m_mp_replica = true;
+	}
 
 private:
 	u32 m_override_animation_index; // used if != -1
 	EMotionAnim m_override_animation; // used if != eAnimUndefined
+	bool m_mp_replica = false; // a replicated clip is playing: skip the path/velocity driven selection
+	float m_mp_speed = -1.f; // mp: replicated clip speed scale of the worker (-1 = natural); applied instead of SelectVelocities
 };

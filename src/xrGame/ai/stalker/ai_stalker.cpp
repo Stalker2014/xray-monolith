@@ -831,6 +831,7 @@ void CAI_Stalker::net_Destroy()
 #ifdef HOLDERCUSTOM_NEW
 	detach_Holder();
 #endif
+	{ extern void mp_stalker_anim_forget(u16); mp_stalker_anim_forget(ID()); } // mp: prune the mirror animation queue
 	inherited::net_Destroy();
 	CInventoryOwner::net_Destroy();
 	m_pPhysics_support->in_NetDestroy();
@@ -918,12 +919,21 @@ void CAI_Stalker::net_Export(NET_Packet& P)
 	P.w_stringZ(m_sStartDialog);
 }
 
-struct mp_st_in_t { u32 t; u8 body, mental, mtype; };
-static xr_map<u16, xr_deque<mp_st_in_t>> s_mp_st_q; // ponytail: keyed by id, never pruned (ids are u16)
-void mp_stalker_anim_push(u16 id, u8 b, u8 m, u8 t)
+struct mp_st_in_t { u32 t; u8 body, mental, mtype; float head; };
+static xr_map<u16, xr_deque<mp_st_in_t>> s_mp_st_q; // pruned by mp_stalker_anim_forget (net_Destroy)
+struct mp_anim_t { Fvector pos; u32 t; float speed; };
+static xr_map<u16, mp_anim_t> s_mp_anim; // mirror: per-replica speed smoothing
+static xr_map<u16, u32> s_mp_st_log;
+void mp_stalker_anim_forget(u16 id)
+{
+	s_mp_st_q.erase(id);
+	s_mp_anim.erase(id);
+	s_mp_st_log.erase(id);
+}
+void mp_stalker_anim_push(u16 id, u8 b, u8 m, u8 t, float head)
 {
 	auto& q = s_mp_st_q[id];
-	q.push_back({Level().timeServer(), b, m, t});
+	q.push_back({Level().timeServer(), b, m, t, head});
 	while (q.size() > 16) q.pop_front();
 }
 
@@ -972,7 +982,8 @@ void CAI_Stalker::net_Import(NET_Packet& P)
 
 	{ // mp: animation inputs appended by xrServer::mp_ReplicateTo (mp_write_anim_inputs), always present
 		const u8 b = P.r_u8(), m = P.r_u8(), t = P.r_u8();
-		mp_stalker_anim_push(ID(), b, m, t);
+		const float head = P.r_float();
+		mp_stalker_anim_push(ID(), b, m, t, head);
 	}
 
 	setVisible(TRUE);
@@ -1054,9 +1065,7 @@ void CAI_Stalker::UpdateCL()
 		// mp: replica. No object handler/sight/steps; CCustomMonster::UpdateCL interpolates NET and sets XFORM.
 		// The movement manager is never run here, so its movement type / mental state (which pick the legs animation) stay
 		// at their spawn defaults: derive them from the speed of the interpolated position instead.
-		struct mp_anim_t { Fvector pos; u32 t; float speed; };
-		static xr_map<u16, mp_anim_t> s_anim;
-		mp_anim_t& an = s_anim[ID()];
+		mp_anim_t& an = s_mp_anim[ID()];
 		Fvector vel = {0, 0, 0};
 		if (g_mp_anim_fix && an.t && g_Alive())
 		{
@@ -1075,16 +1084,19 @@ void CAI_Stalker::UpdateCL()
 				movement().mp_force_state((EBodyState)q.front().body, (EMentalState)q.front().mental, (EMovementType)q.front().mtype);
 			else
 				movement().mp_force_state(eBodyStateStand, eMentalStateFree, an.speed > 3.2f ? eMovementTypeRun : an.speed > 0.4f ? eMovementTypeWalk : eMovementTypeStand);
-			movement().m_body.current.yaw = movement().m_body.target.yaw = NET_Last.o_model;
-			movement().m_head.current.yaw = movement().m_head.target.yaw = NET_Last.o_model;
+			movement().m_body.current.yaw = movement().m_body.target.yaw = angle_normalize_signed(NET_Last.o_model);
+			// head/sight yaw: danger-mode legs pick forward/back/strafe against it. Replicated (delayed like the position), smoothed over the wrap
+			const float head = q.empty() ? NET_Last.o_model : q.front().head;
+			movement().m_head.target.yaw = head;
+			movement().m_head.current.yaw = an.t ? angle_normalize_signed(angle_lerp(movement().m_head.current.yaw, head, 1.f - expf(-dt * 12.f))) : head;
 		}
 		an.pos = NET_Last.p_pos;
 		an.t = Device.dwTimeGlobal;
 		const float vel_heading = vel.magnitude() > 0.4f ? atan2f(vel.x, vel.z) : 0.f;
 		inherited::UpdateCL();
 		m_pPhysics_support->in_UpdateCL();
-		static xr_map<u16, u32> s_last_log; // ponytail: verification log, once a second per replica
-		u32& t = s_last_log[ID()];
+
+		u32& t = s_mp_st_log[ID()];
 		if (Device.dwTimeGlobal - t >= 1000)
 		{
 			t = Device.dwTimeGlobal;

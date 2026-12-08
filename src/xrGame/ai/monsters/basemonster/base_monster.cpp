@@ -328,14 +328,22 @@ void CBaseMonster::update_enemy_accessible_and_at_home_info()
 }
 
 extern int g_mp_anim_fix;
-struct mp_anim_in_t { u32 t; u8 act, seq; };
+struct mp_anim_in_t { u32 t; u8 act, seq, motion, idx, spd; };
 struct mp_anim_q_t { xr_deque<mp_anim_in_t> q; u32 atk_until = 0; };
-static xr_map<u16, mp_anim_q_t> s_mp_anim_q; // ponytail: keyed by id, never pruned (ids are u16)
-void mp_monster_anim_push(u16 id, u8 act, u8 seq)
+static xr_map<u16, mp_anim_q_t> s_mp_anim_q; // pruned by mp_monster_anim_forget (net_Destroy)
+static xr_map<u16, u32> s_mp_anim_log;
+static xr_map<u16, std::pair<Fvector, u32>> s_lp; // last logged position (speed in the log)
+void mp_monster_anim_push(u16 id, u8 act, u8 seq, u8 motion, u8 idx, u8 spd)
 {
 	auto& q = s_mp_anim_q[id].q;
-	q.push_back({Level().timeServer(), act, seq});
+	q.push_back({Level().timeServer(), act, seq, motion, idx, spd});
 	while (q.size() > 16) q.pop_front();
+}
+void mp_monster_anim_forget(u16 id)
+{
+	s_mp_anim_q.erase(id);
+	s_mp_anim_log.erase(id);
+	s_lp.erase(id);
 } // see ai_stalker.cpp: 0 = stock behaviour, for before/after
 void CBaseMonster::UpdateCL()
 {
@@ -374,14 +382,21 @@ void CBaseMonster::UpdateCL()
 				mp_attack_seq = in.seq;
 				q.atk_until = Device.dwTimeGlobal + 900;
 			}
-			anim().m_tAction = Device.dwTimeGlobal < q.atk_until ? ACT_ATTACK : (EAction)in.act;
+			const bool atk = Device.dwTimeGlobal < q.atk_until;
+			anim().m_tAction = atk ? ACT_ATTACK : (EAction)in.act;
+			// the worker's own clip (incl. turn-in-place and specials m_tAction cannot express); the latch covers a missed attack sample
+			if (atk) anim().mp_set_motion(eAnimAttack, (u32)-1, -1.f);
+			else anim().mp_set_motion(in.motion == 0xff ? (u32)eAnimUndefined : (u32)in.motion, in.idx, in.spd ? float(in.spd) / 50.f : -1.f);
 		}
-		static xr_map<u16, u32> s_log;
-		u32& lt = s_log[ID()];
+		u32& lt = s_mp_anim_log[ID()];
 		if (Device.dwTimeGlobal - lt >= 1000)
 		{
+			auto& lp = s_lp[ID()];
+			const float spd = lt && Device.dwTimeGlobal > lp.second ? Position().distance_to(lp.first) / (float(Device.dwTimeGlobal - lp.second) / 1000.f) : 0.f;
+			lp.first = Position();
+			lp.second = Device.dwTimeGlobal;
 			lt = Device.dwTimeGlobal;
-			Msg("[mp] cl monster id=%u %s action=%d anim=%d queue=%u", ID(), cName().c_str(), (int)anim().m_tAction, (int)anim().GetCurAnim(), (u32)q.q.size());
+			Msg("[mp] cl monster id=%u %s action=%d anim=%d idx=%d speed=%.2f animspd=%.2f yaw=%.2f queue=%u", ID(), cName().c_str(), (int)anim().m_tAction, (int)anim().GetCurAnim(), (int)anim().cur_anim_info().index, spd, q.q.empty() ? 0.f : q.q.front().spd / 50.f, NET_Last.o_model, (u32)q.q.size());
 		}
 	}
 	else if (!MP_MIRROR() && Local())
