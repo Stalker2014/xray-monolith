@@ -54,7 +54,9 @@ void export_classes	(lua_State *L)
 	CALifeMonsterMovementManager::script_register(L);
 	CALifeMonsterPatrolPathManager::script_register(L);
 	//CALifeOnlineOfflineGroupBrain::script_register(L);
+#if !MP_CLIENT_BUILD
 	CALifeSimulator::script_register(L);
+#endif
 	CALifeSmartTerrainTask::script_register(L);
 	CClientSpawnManager::script_register(L);
 	console_registrator::script_register(L);

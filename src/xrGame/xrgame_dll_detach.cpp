@@ -78,8 +78,10 @@ void clean_game_globals()
 	// destroy monster squad global var
 	xr_delete(g_monster_squad);
 
+#if !MP_CLIENT_BUILD
 	story_ids.clear();
 	spawn_story_ids.clear();
+#endif
 
 	if (!g_dedicated_server)
 	{

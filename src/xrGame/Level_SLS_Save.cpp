@@ -21,7 +21,9 @@ void CLevel::net_Save(LPCSTR name) // Game Save
 
 	// 3. Server state
 	fs.open_chunk(fsSLS_ServerState);
+#if !MP_CLIENT_BUILD
 	Server->SLS_Save(fs);
+#endif
 	fs.close_chunk();
 
 	// Save it to file
