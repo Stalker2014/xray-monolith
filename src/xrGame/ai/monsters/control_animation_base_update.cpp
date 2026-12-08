@@ -124,6 +124,8 @@ void CControlAnimationBase::update()
 	if (m_mp_replica)
 	{ // mp: replica plays the worker clip at the worker clip speed; no path, so no velocity driven selection
 		cur_anim_info().speed._set_target(m_mp_speed);
+		extern int g_mp_anim_fix;
+		if (g_mp_anim_fix) mp_locomotion();
 		set_animation_speed();
 	}
 	else SelectVelocities();
@@ -133,6 +135,33 @@ void CControlAnimationBase::update()
 	{
 		prev_motion = cur_anim_info().get_motion();
 		select_animation();
+	}
+}
+
+// mp: a replica has no physics, so stock SelectVelocities' real_velocity (physical speed) does not exist. Measure the same quantity from
+// the interpolated position (smoothed over 0.3 s, no 10 Hz steps) and run the stock accel_chain_get on it: it picks walk/run from the
+// velocity ranges and gives the playback rate (clip speed * real / authored linear velocity), exactly as SelectVelocities does.
+// Clips without authored linear velocity (turns, attacks, specials, idles) keep the worker's clip and rate.
+void CControlAnimationBase::mp_locomotion()
+{
+	const u32 now = Device.dwTimeGlobal;
+	const Fvector& p = m_object->Position();
+	if (m_mp_lastt && now > m_mp_lastt)
+	{
+		const float dt = float(now - m_mp_lastt) / 1000.f;
+		const float inst = _sqrt(_sqr(p.x - m_mp_lastpos.x) + _sqr(p.z - m_mp_lastpos.z)) / dt;
+		if (dt > 0.5f || m_mp_actual < 0.f) m_mp_actual = inst < 30.f ? inst : 0.f; // first sample / teleport
+		else m_mp_actual += (inst - m_mp_actual) * (1.f - expf(-dt / 0.3f));
+	}
+	m_mp_lastpos = p; m_mp_lastt = now;
+	const EMotionAnim m = cur_anim_info().get_motion();
+	if (m_mp_actual < 0.f || m >= eAnimCount || !m_anim_storage[m] || m_anim_storage[m]->velocity.velocity.linear < 0.05f) return;
+	EMotionAnim n; float a;
+	if (accel_chain_get(m_mp_actual, m, n, a))
+	{
+		cur_anim_info().set_motion(n);
+		if (a < 0.5f) a += 0.5f;
+		cur_anim_info().speed._set_target(a);
 	}
 }
 
