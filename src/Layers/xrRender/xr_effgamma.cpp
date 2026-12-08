@@ -9,9 +9,9 @@ void CGammaControl::Update()
 	{
 		DXGI_GAMMA_CONTROL_CAPABILITIES GC;
 		DXGI_GAMMA_CONTROL G;
-		IDXGIOutput* pOutput;
+		IDXGIOutput* pOutput = nullptr;
 
-		CHK_DX(HW.m_pSwapChain->GetContainingOutput(&pOutput));
+		if (FAILED(HW.m_pSwapChain->GetContainingOutput(&pOutput)) || !pOutput) return; // mp: no output on the WARP adapter
 		HRESULT hr = pOutput->GetGammaControlCapabilities(&GC);
 		if (SUCCEEDED(hr))
 		{

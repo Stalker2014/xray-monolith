@@ -57,6 +57,13 @@ public:
 	BOOL mp_active;
 	xr_map<u16, CSE_Abstract*> mp_known; // entities this client has been sent a spawn for
 	u32 mp_last_rep;
+	// mp: per-client avatar (a CSE_ALifeCreatureActor, keyed in CALifeSimulator::m_avatars by ID.value())
+	BOOL mp_has_avatar;
+	Fvector mp_pos; // authoritative avatar position = replication interest centre
+	BOOL mp_req_set; // set by the net thread (OnMessage), consumed on the main thread (mp_UpdateAvatars)
+	Fvector mp_req;
+	u32 mp_move_t;
+	u32 mp_log_t;
 
 	shared_str m_cdkey_digest;
 	secure_messaging::key_t m_secret_key;
@@ -152,6 +159,8 @@ private:
 	void mp_AcceptRemote(IClient* CL);
 	void mp_ReplicateTo(xrClientData* CL);
 	void mp_OnRemoteConnected(xrClientData* CL);
+	void mp_UpdateAvatars();
+	xr_vector<u32> mp_avatar_pids;
 private:
 	typedef
 	CID_Generator<

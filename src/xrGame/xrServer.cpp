@@ -37,6 +37,12 @@ xrClientData::xrClientData() :
 	mp_remote = FALSE;
 	mp_active = FALSE;
 	mp_last_rep = 0;
+	mp_has_avatar = FALSE;
+	mp_req_set = FALSE;
+	mp_pos.set(0, 0, 0);
+	mp_req.set(0, 0, 0);
+	mp_move_t = 0;
+	mp_log_t = 0;
 	Clear();
 }
 
@@ -509,6 +515,15 @@ u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadc
 
 	switch (type)
 	{
+	case M_MP_MOVE:
+		if (CL && CL->mp_remote)
+		{
+			Fvector v;
+			P.r_vec3(v);
+			CL->mp_req = v; // ponytail: not atomic with the flag; a torn read costs one rejected/odd step
+			CL->mp_req_set = TRUE;
+		}
+		break;
 	case M_UPDATE:
 		{
 			Process_update(P, sender); // No broadcast

@@ -91,6 +91,8 @@ enum
 	M_SECURE_MESSAGE,
 	M_CREATE_PLAYER_STATE,
 	M_COMPRESSED_UPDATE_OBJECTS,
+	M_MP_MOVE, // mp: mirror -> worker: vec3 desired avatar position
+	M_MP_AVATAR, // mp: worker -> mirror: vec3 authoritative avatar position
 
 	MSG_FORCEDWORD = u32(-1)
 };
