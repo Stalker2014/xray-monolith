@@ -9841,6 +9841,9 @@
     <ClCompile Include="xrServer_info.cpp">
       <Filter>Core\Server</Filter>
     </ClCompile>
+    <ClCompile Include="xrServer_replicator.cpp">
+      <Filter>Core\Server</Filter>
+    </ClCompile>
     <ClCompile Include="xrServer_updates_compressor.cpp">
       <Filter>Core\Server</Filter>
     </ClCompile>

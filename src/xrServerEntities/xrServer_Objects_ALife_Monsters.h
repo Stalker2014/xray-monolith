@@ -218,6 +218,7 @@ public:
 	void set_killer_id(ALife::_OBJECT_ID const killer_id);
 
 	IC bool g_Alive() const { return (get_health() > 0.f); }
+	virtual BOOL Net_Relevant() { return g_Alive(); } // mp: replicate living creatures (single never uses this path)
 	virtual bool used_ai_locations() const;
 	virtual bool can_switch_online() const;
 	virtual bool can_switch_offline() const;

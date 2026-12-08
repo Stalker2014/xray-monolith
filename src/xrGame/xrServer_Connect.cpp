@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 #include "xrserver.h"
 #include "game_sv_single.h"
 #include "game_sv_deathmatch.h"
@@ -84,7 +85,11 @@ xrServer::EConnect xrServer::Connect(shared_str& session_name, GameDescriptionDa
 	xr_strcpy(game_descr.download_url, get_map_download_url(game_descr.map_name, game_descr.map_version));
 
 	game->Create(session_name);
+	// mp: a loaded single game is named after the save; mirrors need the real level, known only once A-Life exists
+	if (strstr(*session_name, "/mpworker") || MP_WORKER())
+		xr_strcpy(game_descr.map_name, game->level_name(session_name.c_str()).c_str());
 
+	if (strstr(*session_name, "/mpworker")) g_mp_role = MP_ROLE_WORKER;
 	return IPureServer::Connect(*session_name, game_descr);
 }
 
@@ -115,7 +120,7 @@ void xrServer::AttachNewClient(IClient* CL)
 	msgConfig.sign1 = 0x12071980;
 	msgConfig.sign2 = 0x26111975;
 
-	if (psNET_direct_connect && NetUdp_IsUdpId(CL->ID.value()))
+	if (psNET_direct_connect && !MP_WORKER() && NetUdp_IsUdpId(CL->ID.value()))
 	{
 		// worker hosting a remote UDP client next to its in-process local client (SV_Client stays the local one).
 		// Transport level only: complete the connection (MSYS_CONFIG) and stop. Spawn/interest/avatar for
@@ -123,11 +128,17 @@ void xrServer::AttachNewClient(IClient* CL)
 		SendTo_LL(CL->ID, &msgConfig, sizeof(msgConfig), net_flags(TRUE,TRUE,TRUE,TRUE));
 		return;
 	}
-	if (psNET_direct_connect) //single_game
+	if (psNET_direct_connect && !(MP_WORKER() && CL->ID.value() != 1)) //single_game
 	{
 		SV_Client = CL;
 		CL->flags.bLocal = 1;
 		SendTo_LL(SV_Client->ID, &msgConfig, sizeof(msgConfig), net_flags(TRUE,TRUE,TRUE,TRUE));
+	}
+	else if (psNET_direct_connect) // mp: remote mirror client of a worker; skips the MP auth/digest/ps handshake
+	{
+		SendTo_LL(CL->ID, &msgConfig, sizeof(msgConfig), net_flags(TRUE, TRUE, TRUE, TRUE));
+		mp_AcceptRemote(CL);
+		return;
 	}
 	else
 	{

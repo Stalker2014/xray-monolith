@@ -26,6 +26,7 @@ xr_string FormatString(LPCSTR fmt, ...)
 // [mp] status) to a real console window, like a dedicated-server terminal.
 #include "mp_systime.h"
 XRCORE_API bool g_mp_headless = false;
+XRCORE_API int g_mp_role = MP_ROLE_NONE;
 XRCORE_API volatile LONG64 g_mp_sys_us[MP_SYS_COUNT] = {};
 static HANDLE s_mpCon = nullptr;
 
