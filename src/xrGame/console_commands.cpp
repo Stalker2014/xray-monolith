@@ -882,6 +882,11 @@ public:
 };
 
 int g_mp_follow = 0;
+extern int g_mp_animlog_id; extern u32 g_mp_animlog_until;
+struct CCC_MpAnimLog : public IConsole_Command {
+	CCC_MpAnimLog(LPCSTR n) : IConsole_Command(n) { bEmptyArgsHandled = false; }
+	virtual void Execute(LPCSTR args) { int id = 0; float sec = 5; if (sscanf(args, "%d %f", &id, &sec) < 1) return; g_mp_animlog_id = id; g_mp_animlog_until = Device.dwTimeGlobal + u32(sec * 1000); }
+};
 // mp: mirror camera offset from the followed avatar: mp_cam dx dy dz [dir_y]
 Fvector g_mp_cam = {0.f, 3.f, -6.f};
 float g_mp_cam_dir_y = -0.3f;
@@ -2969,6 +2974,7 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Float, "mp_item_radius", &g_mp_item_radius, 10.f, 500.f);
 	CMD1(CCC_MpNetStat, "mp_netstat");
 	CMD1(CCC_MpCam, "mp_cam");
+	CMD1(CCC_MpAnimLog, "mp_animlog");
 	CMD4(CCC_Integer, "mp_follow", &g_mp_follow, 0, 65535);
 	CMD2(CCC_MpEntityOp, "mp_kill", 0);
 	CMD2(CCC_MpEntityOp, "mp_release", 1);

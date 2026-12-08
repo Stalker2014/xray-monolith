@@ -263,3 +263,30 @@ void CStalkerAnimationManager::update()
 		}
 	STOP_PROFILE
 }
+
+// mp: per-render-frame animation dump for the mirror (console: mp_animlog <id> <seconds>)
+#include "../Include/xrRender/Kinematics.h"
+#include "CharacterPhysicsSupport.h"
+#include "PHMovementControl.h"
+void CStalkerAnimationManager::mp_log() const
+{
+	CAI_Stalker& o = object();
+	IKinematics* k = smart_cast<IKinematics*>(o.Visual());
+	static u16 bl = 0, br = 0; static IKinematics* kk = 0;
+	if (kk != k) { kk = k; bl = k->LL_BoneID("bip01_l_foot"); br = k->LL_BoneID("bip01_r_foot"); }
+	Fvector fl, fr;
+	o.XFORM().transform_tiny(fl, k->LL_GetTransform(bl).c);
+	o.XFORM().transform_tiny(fr, k->LL_GetTransform(br).c);
+	auto b = [](const CStalkerAnimationPair& p, char* out) {
+		CBlend* c = p.blend();
+		if (!p.animation().valid() || !c) { sprintf(out, "-"); return; }
+		sprintf(out, "%u/%u t=%.3f/%.3f spd=%.2f w=%.2f", (u32)p.animation().slot, (u32)p.animation().idx, c->timeCurrent, c->timeTotal, c->speed, c->blendAmount);
+	};
+	char l[96], t[96], h[96], g[96];
+	b(m_legs, l); b(m_torso, t); b(m_head, h); b(m_global, g);
+	stalker_movement_manager_smart_cover& m = o.movement();
+	Msg("[animlog] f=%u dt=%.4f legs[%s] torso[%s] head[%s] glob[%s] standing=%d phys_spd=%.2f mspeed=%.2f tgt=%.2f mt=%d bs=%d ms=%d dir=%d pos=(%.3f,%.3f) footL=(%.3f,%.3f,%.3f) footR=(%.3f,%.3f,%.3f) ymod=%.2f",
+	    Device.dwFrame, Device.fTimeDelta, l, t, h, g, (int)standing(), m.speed(o.character_physics_support()->movement()), m.speed(), m_target_speed,
+	    (int)m.movement_type(), (int)m.body_state(), (int)m.mental_state(), (int)m_current_direction, o.Position().x, o.Position().z, fl.x, fl.y, fl.z, fr.x, fr.y, fr.z, 0.f);
+	if (Device.dwFrame % 20 == 0) FlushLog();
+}

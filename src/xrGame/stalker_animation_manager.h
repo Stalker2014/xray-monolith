@@ -24,6 +24,7 @@ class CStalkerAnimationData;
 class CStalkerAnimationManager
 {
 public:
+	void mp_log() const; // mp: per-frame mirror animation dump (mp_animlog)
 	int legs_direction_dbg() const { return (int)m_current_direction; } // mp: mirror log
 	typedef xr_deque<CStalkerAnimationScript> SCRIPT_ANIMATIONS;
 	typedef MonsterSpace::EMovementDirection EMovementDirection;
