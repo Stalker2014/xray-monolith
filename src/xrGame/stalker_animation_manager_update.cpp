@@ -13,6 +13,7 @@
 #include "script_callback_ex.h"
 #include "profiler.h"
 #include "stalker_movement_manager_smart_cover.h"
+#include "weapon.h"
 
 void CStalkerAnimationManager::play_delayed_callbacks()
 {
@@ -285,8 +286,9 @@ void CStalkerAnimationManager::mp_log() const
 	char l[96], t[96], h[96], g[96];
 	b(m_legs, l); b(m_torso, t); b(m_head, h); b(m_global, g);
 	stalker_movement_manager_smart_cover& m = o.movement();
-	Msg("[animlog] f=%u dt=%.4f legs[%s] torso[%s] head[%s] glob[%s] standing=%d phys_spd=%.2f mspeed=%.2f tgt=%.2f mt=%d bs=%d ms=%d dir=%d pos=(%.3f,%.3f) footL=(%.3f,%.3f,%.3f) footR=(%.3f,%.3f,%.3f) ymod=%.2f",
-	    Device.dwFrame, Device.fTimeDelta, l, t, h, g, (int)standing(), m.speed(o.character_physics_support()->movement()), m.speed(), m_target_speed,
+	CWeapon* wp = smart_cast<CWeapon*>(o.inventory().ActiveItem());
+	Msg("[animlog] id=%u t=%u wst=%d wsub=%d ammo=%d f=%u dt=%.4f legs[%s] torso[%s] head[%s] glob[%s] standing=%d phys_spd=%.2f mspeed=%.2f tgt=%.2f mt=%d bs=%d ms=%d dir=%d pos=(%.3f,%.3f) footL=(%.3f,%.3f,%.3f) footR=(%.3f,%.3f,%.3f) ymod=%.2f",
+	    o.ID(), Device.dwTimeGlobal, wp ? (int)wp->GetState() : -1, wp ? (int)wp->GetReloadState() : -1, wp ? wp->GetAmmoElapsed() : -1, Device.dwFrame, Device.fTimeDelta, l, t, h, g, (int)standing(), m.speed(o.character_physics_support()->movement()), m.speed(), m_target_speed,
 	    (int)m.movement_type(), (int)m.body_state(), (int)m.mental_state(), (int)m_current_direction, o.Position().x, o.Position().z, fl.x, fl.y, fl.z, fr.x, fr.y, fr.z, 0.f);
-	if (Device.dwFrame % 20 == 0) FlushLog();
+	{ static u32 ft; if (Device.dwTimeGlobal - ft > 1000) { ft = Device.dwTimeGlobal; FlushLog(); } }
 }

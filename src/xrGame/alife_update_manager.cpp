@@ -115,45 +115,62 @@ void CALifeUpdateManager::update_scheduled(bool init_ef)
 void mp_avatar_status(); // console_commands.cpp
 // mp: headless proof-of-life. Every ~5 s: update cycles, online/offline counts, game time, and how many
 // offline monsters/squads changed position since the previous report (offline movement == A-Life simulating).
-static void mp_alife_report(CALifeObjectRegistry& reg, ALife::_TIME_ID gt, u32& cycles, u32 anchors)
+static void mp_alife_report(CALifeObjectRegistry& reg, ALife::_TIME_ID gt, u32& cycles, u32 anchors, u32 m_avatars_count_hint)
 {
+	// Incremental: the full scan of ~26k objects took 15-17 ms in one tick (a p99 outlier), so a snapshot of the ids is walked in slices.
 	static u64 s_last = 0;
 	static xr_map<ALife::_OBJECT_ID, Fvector> s_pos;
+	static xr_vector<ALife::_OBJECT_ID> s_ids;
+	static size_t s_i = 0;
+	static u32 total, online, offline, groups, moved, tracked;
 	const u64 now = GetTickCount64();
-	if (now - s_last < 5000) return;
-	const u64 dt = s_last ? now - s_last : 5000;
-	s_last = now;
-	u32 total = 0, online = 0, offline = 0, groups = 0, moved = 0, tracked = 0;
-	for (auto& kv : reg.objects())
+	if (s_i >= s_ids.size())
 	{
-		CSE_ALifeDynamicObject* o = kv.second;
+		if (now - s_last < 5000) return;
+		s_ids.clear();
+		for (auto& kv : reg.objects()) s_ids.push_back(kv.first);
+		s_i = 0;
+		total = online = offline = groups = moved = tracked = 0;
+	}
+	for (u32 n = 0; n < 1500 && s_i < s_ids.size(); ++n, ++s_i)
+	{
+		CSE_ALifeDynamicObject* o = reg.object(s_ids[s_i], true);
+		if (!o) continue;
 		total++;
 		if (o->m_bOnline) { online++; continue; }
 		offline++;
 		if (o->cast_online_offline_group()) groups++;
 		if (!o->cast_monster_abstract() && !o->cast_online_offline_group()) continue;
 		tracked++;
-		auto it = s_pos.find(kv.first);
-		if (it == s_pos.end()) s_pos[kv.first] = o->o_Position;
+		auto it = s_pos.find(s_ids[s_i]);
+		if (it == s_pos.end()) s_pos[s_ids[s_i]] = o->o_Position;
 		else if (!it->second.similar(o->o_Position, 0.01f)) { moved++; it->second = o->o_Position; }
 	}
+	if (s_i < s_ids.size()) return;
+	const u64 dt = s_last ? now - s_last : 5000;
+	s_last = now;
 	Msg("[mp] alife cycles=%u (%.1f/s) objects=%u online=%u offline=%u offline_squads=%u offline_movers=%u moved_since_last=%u anchors=%u game_time_s=%llu",
 	    cycles, cycles * 1000.0f / dt, total, online, offline, groups, tracked, moved, anchors,
 	    (unsigned long long)(gt / 1000));
 	cycles = 0;
-	mp_avatar_status();
+	if (m_avatars_count_hint <= 4) mp_avatar_status(); // diagnostic scan is O(avatars x objects): 12-17 ms with 20 avatars, so only for small sessions
 }
 
 void CALifeUpdateManager::update()
 {
 	mp_scope _mp(MP_ALIFE);
+	const u64 q0 = CPU::QPC();
 	update_switch();
+	const u64 q1 = CPU::QPC();
 	update_scheduled(false);
+	const u64 q2 = CPU::QPC();
 	if (g_mp_headless)
 	{
 		static u32 s_cycles = 0;
 		s_cycles++;
-		mp_alife_report(objects(), time_manager().game_time(), s_cycles, (u32)(m_anchors.size() + m_avatars.size()));
+		mp_alife_report(objects(), time_manager().game_time(), s_cycles, (u32)(m_anchors.size() + m_avatars.size()), (u32)m_avatars.size());
+		const float f = 1000.f / float(CPU::qpc_freq), tot = float(CPU::QPC() - q0) * f;
+		if (tot > 8.f) Msg("[mp] slow alife update %.1f ms: switch=%.1f scheduled=%.1f report=%.1f", tot, float(q1 - q0) * f, float(q2 - q1) * f, float(CPU::QPC() - q2) * f);
 	}
 }
 

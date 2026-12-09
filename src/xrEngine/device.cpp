@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 #include "../xrCDB/frustum.h"
 #include "xr_ioconsole.h"
 #include "xr_input.h"
@@ -50,6 +51,8 @@ BOOL g_bLoaded = FALSE;
 ref_light precache_light = 0;
 
 BOOL psLua_ParallelGC = TRUE;
+BOOL g_mp_gc_idle = FALSE; // mp worker: run the Lua GC step in the tick's idle slack instead of the parallel thread (console mp_gc_idle)
+int g_mp_gc_idle_steps = 3;
 BOOL psLua_ParallelGC_debug = FALSE;
 int psLua_ParallelGC_CallAmount = 25;
 
@@ -163,6 +166,35 @@ void CRenderDevice::End(void)
 
 
 volatile u32 mt_Thread_marker = 0x12345678;
+// mp: where the headless tick goes outside the sys scopes: 0 FrameMove, 1 main thread waiting for the parallel thread, 2 seqParallel, 3 seqFrameMT, 4 Lua GC step on the parallel thread
+static volatile LONG64 g_mp_ph_us[12]; // 5 = seqParallel inline on the main thread, 6 = seqFrameMT inline
+static inline LONGLONG mp_qpc() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart; }
+static LONGLONG g_mp_pre_t0 = 0, g_mp_post_t0 = 0;
+static inline void mp_ph_add(int i, LONGLONG t0) { if (g_mp_headless) { LARGE_INTEGER f; QueryPerformanceFrequency(&f); InterlockedAdd64(&g_mp_ph_us[i], (mp_qpc() - t0) * 1000000 / f.QuadPart); } }
+// mp: run the parallel task list (on the parallel thread or, when it did not get its cycle, inline on the main thread), timing each task:
+// a task over 6 ms is logged with its function RVA (resolve with the PDB) so an anonymous delegate can be named.
+static void mp_run_parallel(xr_vector<fastdelegate::FastDelegate0<>>& v, int bucket)
+{
+	const LONGLONG q0 = mp_qpc();
+	for (u32 pit = 0; pit < v.size(); pit++)
+	{
+		const LONGLONG t0 = mp_qpc();
+		v[pit]();
+		if (g_mp_headless)
+		{
+			LARGE_INTEGER f; QueryPerformanceFrequency(&f);
+			const double ms = double(mp_qpc() - t0) * 1000.0 / f.QuadPart;
+			if (ms > 6.0)
+			{
+				const char* raw = reinterpret_cast<const char*>(&v[pit]);
+				const u64 fn = *reinterpret_cast<const u64*>(raw + 8), base = (u64)GetModuleHandleA(nullptr);
+				Msg("[mp] slow parallel task #%u/%u %.1f ms (fn rva 0x%llx, %s thread)", pit, (u32)v.size(), ms, (unsigned long long)(fn - base), bucket == 2 ? "parallel" : "main");
+			}
+		}
+	}
+	v.clear_not_free();
+	mp_ph_add(bucket, q0);
+}
 
 void mt_Thread(void* ptr)
 {
@@ -188,21 +220,20 @@ void mt_Thread(void* ptr)
 		STOP_PROFILE;
 
 		START_PROFILE("Process seqParallel", PROF_CAT(GameLogic));
-		for (u32 pit = 0; pit < device.seqParallel.size(); pit++)
-			device.seqParallel[pit]();
-		device.seqParallel.clear_not_free();
+		mp_run_parallel(device.seqParallel, 2);
 		STOP_PROFILE;
 
 		START_PROFILE("Process seqFrameMT", PROF_CAT(GameLogic));
-		device.seqFrameMT.Process(rp_Frame);
+		{ const LONGLONG q0 = mp_qpc(); device.seqFrameMT.Process(rp_Frame); mp_ph_add(3, q0); }
 		STOP_PROFILE;
 
 		// demonized: While Renderer prepares frame and GPU renders it, use time opportunity to repeatedly call Lua GC with small step value
 		// Reduces stutters since less work will be done in main GC step or no work at all
 		{
 			PROF_EVENT("seqLuaGC", PROF_CAT(Script));
-			if (psLua_ParallelGC && Device.LuaGC)
+			if (psLua_ParallelGC && Device.LuaGC && !g_mp_gc_idle)
 			{
+				const LONGLONG q0 = mp_qpc();
 				// Do at least once
 				do
 				{
@@ -215,6 +246,7 @@ void mt_Thread(void* ptr)
 					}
 
 				} while (Device.isRendering && Device.LuaGCCount < psLua_ParallelGC_CallAmount);
+				mp_ph_add(4, q0);
 			}
 		}
 
@@ -466,6 +498,8 @@ void CRenderDevice::on_idle()
 		static LARGE_INTEGER s_freq = []() { timeBeginPeriod(1); LARGE_INTEGER f; QueryPerformanceFrequency(&f); return f; }(); // 1 ms Sleep granularity
 		static LARGE_INTEGER s_frame_start = {}, s_hb = {};
 		static xr_vector<float> s_work_ms;
+		static float s_ph_ms[12] = {};
+		static int s_gc_steps = 0; static double s_step_peak = 1.0; // mp_gc_idle bookkeeping (see the pacing loop)
 
 		// mp (opt-in, -mp_stall_dump): watchdog writes a minidump of this process when the main frame counter does not advance for 300 ms
 		static volatile u32 s_wd_frame = 0;
@@ -496,6 +530,7 @@ void CRenderDevice::on_idle()
 		(void)s_wd;
 		LARGE_INTEGER now;
 		QueryPerformanceCounter(&now);
+		if (g_mp_post_t0) mp_ph_add(11, g_mp_post_t0);
 		static xr_vector<float> s_sys_ms[MP_SYS_COUNT];
 		static const char* const s_sys_name[MP_SYS_COUNT] = {"alife", "lua", "phys", "sched", "objects", "render", "rep", "send"};
 		if (s_frame_start.QuadPart)
@@ -503,10 +538,23 @@ void CRenderDevice::on_idle()
 			s_work_ms.push_back(float(now.QuadPart - s_frame_start.QuadPart) * 1000.0f / s_freq.QuadPart);
 			for (int i = 0; i < MP_SYS_COUNT; i++)
 				s_sys_ms[i].push_back(float(InterlockedExchange64(&g_mp_sys_us[i], 0)) / 1000.0f);
+			for (int i = 0; i < 12; i++) s_ph_ms[i] = float(InterlockedExchange64(&g_mp_ph_us[i], 0)) / 1000.0f;
+			{ // mp: opt-in per-tick CSV (-mp_tickcsv): frame,work_ms,<systems ms>; analysed offline for any time window
+				static FILE* s_csv = strstr(Core.Params, "-mp_tickcsv") ? fopen("mp_ticks.csv", "w") : nullptr;
+				if (s_csv)
+				{
+					fprintf(s_csv, "%u,%.3f", dwFrame, s_work_ms.back());
+					for (int i = 0; i < MP_SYS_COUNT; i++) fprintf(s_csv, ",%.3f", s_sys_ms[i].back());
+					for (int i = 0; i < 12; i++) fprintf(s_csv, ",%.3f", s_ph_ms[i]);
+					fputc(10, s_csv);
+					if (dwFrame % 150 == 0) fflush(s_csv);
+				}
+			}
 			if (s_work_ms.back() > 33.f) // mp: which system made this tick slow (the heartbeat only has percentiles)
 			{
-				char b[200]; int l = 0;
+				char b[420]; int l = 0;
 				for (int i = 0; i < MP_SYS_COUNT; i++) l += _snprintf_s(b + l, sizeof(b) - l, _TRUNCATE, " %s=%.1f", s_sys_name[i], s_sys_ms[i].back());
+				{ static const char* const pn[12] = {"fm", "susp", "par", "fmt", "gcmt", "parI", "fmtI", "resu", "tail", "pre", "mid", "post"}; for (int i = 0; i < 12; i++) l += _snprintf_s(b + l, sizeof(b) - l, _TRUNCATE, " %s=%.1f", pn[i], s_ph_ms[i]); }
 				Msg("[mp] SLOW tick f=%u work=%.1f ms:%s", dwFrame, s_work_ms.back(), b);
 			}
 		}
@@ -520,10 +568,28 @@ void CRenderDevice::on_idle()
 				QueryPerformanceCounter(&now);
 				const double elapsed = double(now.QuadPart - s_frame_start.QuadPart) * 1000.0 / s_freq.QuadPart;
 				if (elapsed >= period_ms) break;
+				// mp: Lua GC in the tick's idle slack (cvar mp_gc_idle): the step is deferred out of the tick work; only started when the
+				// remaining slack covers the slowest step seen so far (decaying), so an indivisible GC phase does not stretch the tick period
+				if (g_mp_gc_idle && Device.LuaGC && g_pGameLevel)
+				{
+					const double rem = period_ms - elapsed;
+					if (s_gc_steps < g_mp_gc_idle_steps && rem > s_step_peak * 1.25 + 0.5)
+					{
+						LARGE_INTEGER a, b; QueryPerformanceCounter(&a);
+						Device.LuaGC();
+						QueryPerformanceCounter(&b);
+						++s_gc_steps;
+						const double ms = double(b.QuadPart - a.QuadPart) * 1000.0 / s_freq.QuadPart;
+						s_step_peak = ms > s_step_peak ? ms : s_step_peak * 0.999;
+						continue;
+					}
+				}
 				if (period_ms - elapsed > 2.0) Sleep(1);
 			}
 		}
 		s_frame_start = now;
+		s_gc_steps = 0;
+		g_mp_pre_t0 = mp_qpc();
 
 		mp_burst_tick();
 		// mp: ops/test hook, once a second run console commands from mp_cmd.txt (cwd), then delete it
@@ -553,7 +619,8 @@ void CRenderDevice::on_idle()
 				v.clear();
 			}
 			Msg("[mp] systems p50/p99/max ms (sched and objects include alife/lua; lua = script processor + GC only):%s", sys);
-			FlushLog();
+			// mp: FlushLog() only for the first heartbeats in a level (tools wait for them): flushing the multi-MB worker log stalled the next tick 30-40 ms every 5 s
+			{ static u32 s_hb_flush = 0; if (g_pGameLevel && s_hb_flush++ < 3) FlushLog(); }
 			s_work_ms.clear();
 			s_hb = now;
 		}
@@ -616,7 +683,8 @@ void CRenderDevice::on_idle()
 	// The perf hub raises the gate in seqFrame, so it holds from FrameMove to the next
 	if (frame_record_on)
 		frame_record.start = CPU::QPC();
-	FrameMove();
+	{ const LONGLONG q0 = mp_qpc(); if (g_mp_pre_t0) mp_ph_add(9, g_mp_pre_t0); FrameMove(); mp_ph_add(0, q0); }
+	const LONGLONG mp_mid0 = mp_qpc();
 	const bool record = frame_record_on;
 	// The hub reads the last loop's spins in FrameMove, so this loop counts from here
 	if (record)
@@ -687,9 +755,9 @@ void CRenderDevice::on_idle()
 	// Capture end point - thread must run only ONE cycle
 	// Release start point - allow thread to run
 	START_PROFILE("Resume threads", PROF_CAT(Wait));
-	mt_csLeave.Enter();
-	mt_csEnter.Leave();
+	{ const LONGLONG q0 = mp_qpc(); mt_csLeave.Enter(); mt_csEnter.Leave(); mp_ph_add(7, q0); }
 	STOP_PROFILE;
+	const LONGLONG mp_tail0 = mp_qpc();
 
 	if (record)
 		frame_record.cap[0] = CPU::QPC();
@@ -752,8 +820,9 @@ void CRenderDevice::on_idle()
 	// Release end point - allow thread to wait for startup point
 	if (record)
 		frame_record.join[0] = CPU::QPC();
+	mp_ph_add(10, mp_mid0);
 	START_PROFILE("Suspend threads", PROF_CAT(Wait));
-	mt_csEnter.Enter();
+	{ const LONGLONG q0 = mp_qpc(); mt_csEnter.Enter(); mp_ph_add(1, q0); }
 	mt_csLeave.Leave();
 	STOP_PROFILE;
 
@@ -761,10 +830,8 @@ void CRenderDevice::on_idle()
 	if (dwFrame != mt_Thread_marker)
 	{
 		PROF_EVENT("Execute second thread", PROF_CAT(GameLogic));
-		for (u32 pit = 0; pit < Device.seqParallel.size(); pit++)
-			Device.seqParallel[pit]();
-		Device.seqParallel.clear_not_free();
-		seqFrameMT.Process(rp_Frame);
+		mp_run_parallel(Device.seqParallel, 5);
+		{ const LONGLONG q0 = mp_qpc(); seqFrameMT.Process(rp_Frame); mp_ph_add(6, q0); }
 	}
 	if (record)
 	{
@@ -786,6 +853,8 @@ void CRenderDevice::on_idle()
 #endif
 	if (!b_is_Active)
 		Sleep(1);
+	mp_ph_add(8, mp_tail0);
+	g_mp_post_t0 = mp_qpc();
 }
 
 #ifdef INGAME_EDITOR

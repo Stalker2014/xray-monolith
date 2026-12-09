@@ -37,8 +37,10 @@ namespace
 	}
 }
 
-void mp_roundtrip_run()
+void mp_roundtrip_run(const char* break_class)
 {
+	// negative control: `mp_rt_test <class>` deliberately corrupts the replica of that class (avatar|stalker|monster|item) so the test must FAIL
+	const bool brk = break_class && *break_class;
 	xr_map<xr_string, int> per_class, per_class_fail, per_class_norm;
 	int tested = 0, failed = 0, shown = 0;
 	// Sections to test: every section the A-Life has spawned in this level (all are constructible; an arbitrary ltx section with a
@@ -100,6 +102,7 @@ void mp_roundtrip_run()
 			{
 				b->Spawn_Read(p1);
 				if (b->s_flags.is(M_SPAWN_UPDATE)) b->UPDATE_Read(p1);
+				if (brk && !xr_strcmp(break_class, cls)) b->o_Position.x += 1.f; // negative control: the replica of this class loses its position
 				if (p1.r_pos != p1.B.count) { ok = false; why = "reader did not consume the whole packet (P1)"; }
 				rt_write(b, p2);
 				if (p1.B.count != p2.B.count || memcmp(p1.B.data, p2.B.data, p1.B.count) != 0) ++per_class_norm[cls];

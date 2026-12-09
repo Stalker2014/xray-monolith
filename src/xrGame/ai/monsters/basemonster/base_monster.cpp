@@ -382,7 +382,8 @@ void CBaseMonster::UpdateCL()
 				mp_attack_seq = in.seq;
 				q.atk_until = Device.dwTimeGlobal + 900;
 			}
-			const bool atk = Device.dwTimeGlobal < q.atk_until;
+			// the latch only covers a MISSED attack sample: while the sampled clip is already an attack clip (run-attack, jump, power attack...) follow it
+			const bool atk = Device.dwTimeGlobal < q.atk_until && !anim().mp_is_attack_clip(in.motion);
 			anim().m_tAction = atk ? ACT_ATTACK : (EAction)in.act;
 			// the worker's own clip (incl. turn-in-place and specials m_tAction cannot express); the latch covers a missed attack sample
 			if (atk) anim().mp_set_motion(eAnimAttack, (u32)-1, -1.f);

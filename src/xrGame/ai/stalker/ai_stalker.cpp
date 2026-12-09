@@ -1123,16 +1123,17 @@ void CAI_Stalker::UpdateCL()
 				}
 			}
 		}
-		{ extern int g_mp_animlog_id; extern u32 g_mp_animlog_until; if ((int)ID() == g_mp_animlog_id && Device.dwTimeGlobal < g_mp_animlog_until) animation().mp_log(); }
+		{ extern int g_mp_animlog_id; extern u32 g_mp_animlog_until; if (((int)ID() == g_mp_animlog_id || g_mp_animlog_id == -2) && Device.dwTimeGlobal < g_mp_animlog_until) animation().mp_log(); }
 
 		u32& t = s_mp_st_log[ID()];
 		if (Device.dwTimeGlobal - t >= 1000)
 		{
 			t = Device.dwTimeGlobal;
-			Msg("[mp] cl stalker id=%u %s pos=(%.2f,%.2f,%.2f) health=%.2f alive=%d net_queue=%u ts=%u nt=%u body_yaw=%.2f vel_heading=%.2f speed=%.2f mtype=%d mental=%d legs_dir=%d facing=%.2f wpn=%s vis=%d slot=%d", ID(), cName().c_str(),
+			Msg("[mp] cl stalker id=%u %s pos=(%.2f,%.2f,%.2f) health=%.2f alive=%d net_queue=%u ts=%u nt=%u body_yaw=%.2f vel_heading=%.2f speed=%.2f mtype=%d mental=%d legs_dir=%d facing=%.2f wpn=%s vis=%d slot=%d wstate=%d wsub=%d ammo=%d", ID(), cName().c_str(),
 			    Position().x, Position().y, Position().z, GetfHealth(), g_Alive() ? 1 : 0, (u32)NET.size(), Level().timeServer(), NET.empty() ? 0u : NET.back().dwTimeStamp,
 			    NET_Last.o_model, vel_heading, an.speed, (int)movement().movement_type(), (int)movement().mental_state(), (int)animation().legs_direction_dbg(), XFORM().k.getH(),
-			    inventory().ActiveItem() ? inventory().ActiveItem()->object().cNameSect().c_str() : "-", inventory().ActiveItem() ? (int)inventory().ActiveItem()->object().getVisible() : -1, (int)(s16)inventory().GetActiveSlot());
+			    inventory().ActiveItem() ? inventory().ActiveItem()->object().cNameSect().c_str() : "-", inventory().ActiveItem() ? (int)inventory().ActiveItem()->object().getVisible() : -1, (int)(s16)inventory().GetActiveSlot(),
+			    smart_cast<CWeapon*>(inventory().ActiveItem()) ? (int)smart_cast<CWeapon*>(inventory().ActiveItem())->GetState() : -1, smart_cast<CWeapon*>(inventory().ActiveItem()) ? (int)smart_cast<CWeapon*>(inventory().ActiveItem())->GetReloadState() : -1, smart_cast<CWeapon*>(inventory().ActiveItem()) ? smart_cast<CWeapon*>(inventory().ActiveItem())->GetAmmoElapsed() : -1);
 		}
 		return;
 	}
@@ -1221,6 +1222,7 @@ void CAI_Stalker::UpdateCL()
 #ifdef DEBUG
 	debug_text	();
 #endif
+			{ extern int g_mp_animlog_id; extern u32 g_mp_animlog_until; if (g_Alive() && ((int)ID() == g_mp_animlog_id || g_mp_animlog_id == -2) && Device.dwTimeGlobal < g_mp_animlog_until) animation().mp_log(); } // mp: worker side of the A/B clip comparison
 		}
 	}
 }

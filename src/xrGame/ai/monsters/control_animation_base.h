@@ -243,6 +243,7 @@ public:
 	bool has_override_animation() const { return get_override_animation() != eAnimUndefined; }
 	// mp: a mirror replica plays the worker's motion (and variant) directly; an unknown motion clears it
 	void mp_log(); // mp: per-frame locomotion log (clip, cycle, rate, authored vs measured speed, heading), console mp_animlog <id> <sec>
+	bool mp_is_attack_clip(u32 a) const { return a < eAnimCount && m_anim_storage[a] && strstr(m_anim_storage[a]->target_name.c_str(), "attack"); }
 	void mp_set_motion(u32 anim, u32 index, float speed = -1.f)
 	{
 		if (anim >= eAnimCount || !m_anim_storage[anim])

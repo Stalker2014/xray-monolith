@@ -698,11 +698,11 @@ void mp_avatar_status()
 }
 
 // mp: avatar API, used by mp_player_* and by the replicator (one avatar per remote client). Main thread only.
-bool mp_avatar_add(u32 pid, Fvector v, Fvector* out)
+bool mp_avatar_add(u32 pid, Fvector v, Fvector* out, u32 node_hint)
 {
 	CALifeSimulator* sim = const_cast<CALifeSimulator*>(ai().get_alife());
 	if (!sim || sim->m_avatars.find(pid) != sim->m_avatars.end()) return false;
-	u32 lvid = ai().level_graph().vertex(u32(-1), v);
+	u32 lvid = ai().level_graph().vertex(node_hint, v); // node_hint = a node near v (the ghost actor's): u32(-1) is the full-level linear search, 4-12 ms
 	v.y = ai().level_graph().vertex_plane_y(lvid, v.x, v.z) + 0.2f; // snap to the AI map so a bad y cannot drop the avatar
 	GameGraph::_GRAPH_ID gvid = ai().cross_table().vertex(lvid).game_vertex_id();
 	CSE_Abstract* e = sim->spawn_item("mp_avatar", v, lvid, gvid, ALife::_OBJECT_ID(-1));
@@ -773,7 +773,7 @@ public:
 		u32 pid = 0; Fvector v = {0, 0, 0};
 		int n = sscanf(args, "%u %f %f %f", &pid, &v.x, &v.y, &v.z);
 		if (n < (m_mode == 2 ? 1 : 4)) { Log("!usage: <id> x y z"); return; }
-		if (m_mode == 0) { if (!mp_avatar_add(pid, v, nullptr)) Log("!mp player: id exists or spawn failed"); }
+		if (m_mode == 0) { if (!mp_avatar_add(pid, v, nullptr, u32(-1))) Log("!mp player: id exists or spawn failed"); }
 		else if (m_mode == 1) { if (mp_avatar_move(pid, v, &v)) Msg("[mp] player_move id=%u pos=%.1f,%.1f,%.1f", pid, v.x, v.y, v.z); else Log("!mp player: unknown id"); }
 		else mp_avatar_remove(pid);
 	}
@@ -888,10 +888,10 @@ public:
 #endif
 
 #if !MP_CLIENT_BUILD
-void mp_roundtrip_run(); // mp_roundtrip_sv.cpp
+void mp_roundtrip_run(const char*); // mp_roundtrip_sv.cpp
 struct CCC_MpRoundTrip : public IConsole_Command {
 	CCC_MpRoundTrip(LPCSTR n) : IConsole_Command(n) { bEmptyArgsHandled = true; }
-	virtual void Execute(LPCSTR) { mp_roundtrip_run(); }
+	virtual void Execute(LPCSTR a) { mp_roundtrip_run(a); }
 };
 #endif
 int g_mp_follow = 0;
@@ -3011,6 +3011,9 @@ void CCC_RegisterCommands()
 	CMD4(CCC_Integer, "mp_follow", &g_mp_follow, 0, 65535);
 #if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	{ extern int g_mp_sched_avatar; CMD4(CCC_Integer, "mp_sched_avatar", &g_mp_sched_avatar, 0, 1); }
+	{ extern int g_mp_spawn_budget; CMD4(CCC_Integer, "mp_spawn_budget", &g_mp_spawn_budget, 1, 100000); }
+	{ extern int g_mp_respawn_per_tick; CMD4(CCC_Integer, "mp_respawn_per_tick", &g_mp_respawn_per_tick, 1, 64); }
+	{ extern BOOL g_mp_gc_idle; extern int g_mp_gc_idle_steps; CMD4(CCC_Integer, "mp_gc_idle", (int*)&g_mp_gc_idle, 0, 1); CMD4(CCC_Integer, "mp_gc_idle_steps", &g_mp_gc_idle_steps, 1, 16); }
 	CMD1(CCC_MpRoundTrip, "mp_rt_test");
 	CMD2(CCC_MpEntityOp, "mp_kill", 0);
 	CMD2(CCC_MpEntityOp, "mp_release", 1);

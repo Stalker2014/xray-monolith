@@ -1336,7 +1336,14 @@ bool CLevel::Load(u32 dwNum)
 int CLevel::LuaGC()
 {
 	mp_scope _mp(MP_LUA);
-    return lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLua_ParallelGCStep);
+    const u64 t0 = CPU::QPC();
+    const int r = lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLua_ParallelGCStep);
+    if (MP_WORKER())
+    { // mp: slow GC steps (an indivisible LuaJIT phase shows up as one long step)
+        const float ms = float(CPU::QPC() - t0) * 1000.f / float(CPU::qpc_freq);
+        if (ms > 5.f) Msg("[mp] slow lua gc step %.1f ms heap=%d KB cycle_done=%d", ms, lua_gc(ai().script_engine().lua(), LUA_GCCOUNT, 0), r);
+    }
+    return r;
 }
 void CLevel::LuaGCDebug()
 {

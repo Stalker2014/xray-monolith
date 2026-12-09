@@ -5,6 +5,7 @@
 
 #include "stdafx.h"
 #include "Weapon.h"
+#include "../xrCore/mp_systime.h"
 #include "ParticlesObject.h"
 #include "entity_alive.h"
 #include "inventory_item_impl.h"
@@ -1334,6 +1335,7 @@ void CWeapon::OnEvent(NET_Packet& P, u16 type)
 				m_set_next_ammoType_on_reload = NextAmmo;
 
 			if (OnClient()) SetAmmoElapsed(int(AmmoElapsed));
+			if (MP_MIRROR()) { static u32 n; if (n++ < 200) Msg("[mp] cl wpn event id=%u %s state=%u->%u sub=%u ammo=%u", ID(), cNameSect().c_str(), GetState(), (u32)state, (u32)m_sub_state, (u32)AmmoElapsed); }
 			OnStateSwitch(u32(state), GetState());
 		}
 		break;

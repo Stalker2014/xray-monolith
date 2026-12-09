@@ -169,6 +169,7 @@ private:
 	void mp_Replicate(); // xrServer_replicator.cpp
 	void mp_AcceptRemote(IClient* CL);
 	void mp_ReplicateTo(xrClientData* CL);
+	void mp_ForwardEvent(u16 dest, NET_Packet& P, u32 flags); // events of a replicated entity go to the remote clients that know it (they are never net_Accepted, so SendBroadcast skips them)
 	void mp_OnRemoteConnected(xrClientData* CL);
 	void mp_UpdateAvatars();
 	void mp_ProcessFire(xrClientData* X, const xrClientData::mp_fire_t& f, xr_vector<xrClientData*>& cls, u32 now);

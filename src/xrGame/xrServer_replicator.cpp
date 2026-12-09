@@ -32,6 +32,9 @@ int g_mp_spawn_per_tick = 24; // spawns sent to one client per replication tick:
 float g_mp_max_speed = 10.f; // m/s, server-side clamp on avatar movement (xz)
 float g_mp_teleport_limit = 50.f; // m, a request further than this from the avatar is rejected outright
 
+int g_mp_spawn_budget = 64; // total spawns sent per replication pass over all clients (a respawn wave made every client spawn at once: 20-30 ms)
+static int s_spawn_left; static u32 s_rep_spawns, s_rep_destroys;
+int g_mp_respawn_per_tick = 1; // max avatar respawns (actor creation) per tick, console mp_respawn_per_tick
 float g_mp_respawn_s = 5.f; // dead avatar waits this long, then respawns at the spawn point
 float g_mp_fire_origin_slack = 4.f; // m, a shot origin further than this from the authoritative avatar position is rejected
 float g_mp_fire_range_cap = 500.f;
@@ -39,7 +42,7 @@ int g_mp_fire_log = 0; // 1: log every shot that does not hit an avatar or NPC (
 static xr_set<u16> s_mp_dead_avatars; // entity ids of avatars that are dead (replicated to the others as GE_DIE)
 static struct mp_combat_stats_t { u32 fired, rate, bad, hit_npc, hit_av, hit_by_npc, hit_world, miss, kills_npc, kills_av, respawns, t; } s_cs;
 
-bool mp_avatar_add(u32 pid, Fvector v, Fvector* out);
+bool mp_avatar_add(u32 pid, Fvector v, Fvector* out, u32 node_hint = u32(-1));
 bool mp_avatar_move(u32 pid, Fvector v, Fvector* out);
 void mp_avatar_remove(u32 pid);
 
@@ -236,6 +239,7 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 		Msg("[mp] rep -> 0x%08x destroy id=%u%s", CL->ID.value(), it->first,
 		    !E || E != it->second ? " (removed)" : (cls == MPC_NONE ? " (not replicable)" : " (out of range)"));
 		mp_send_destroy(this, CL, it->first);
+		++s_rep_destroys;
 		CL->mp_dead.erase(it->first);
 		it = CL->mp_known.erase(it);
 	}
@@ -253,7 +257,8 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 		}
 		else if (cls != MPC_ITEM && mp_is_dead(E)) continue;
 		else if (E->o_Position.distance_to(c) > mp_class_radius(cls)) continue;
-		if (spawned++ >= g_mp_spawn_per_tick) break; // the rest follows next tick (it is not in mp_known yet)
+		if (spawned++ >= g_mp_spawn_per_tick || s_spawn_left <= 0) break; // the rest follows next tick (it is not in mp_known yet)
+		--s_spawn_left; ++s_rep_spawns;
 
 		mp_refresh(E);
 		Flags16 save = E->s_flags;
@@ -501,6 +506,7 @@ static float mp_sched_scale(const Fvector& p)
 
 void xrServer::mp_UpdateAvatars()
 {
+	int s_respawned_tick = 0;
 	g_mp_sched_scale = &mp_sched_scale;
 	xr_vector<xrClientData*> cls;
 	struct F
@@ -535,7 +541,7 @@ void xrServer::mp_UpdateAvatars()
 		{
 			if (!ai().get_alife() || !ai().alife().graph().actor()) continue;
 			Fvector p = ai().alife().graph().actor()->o_Position; // spawn where the worker's ghost actor stands
-			if (!mp_avatar_add(X->ID.value(), p, &X->mp_pos)) continue;
+			if (!mp_avatar_add(X->ID.value(), p, &X->mp_pos, ai().alife().graph().actor()->m_tNodeID)) continue;
 			X->mp_has_avatar = TRUE;
 			X->mp_move_t = now;
 			mp_avatar_pids.push_back(X->ID.value());
@@ -548,17 +554,21 @@ void xrServer::mp_UpdateAvatars()
 			continue;
 		}
 		// combat: respawn the dead, then the queued shots (taken under the lock, processed outside it)
-		if (X->mp_dead_av && now - X->mp_death_t >= u32(g_mp_respawn_s * 1000.f))
+		if (X->mp_dead_av && now - X->mp_death_t >= u32(g_mp_respawn_s * 1000.f) && s_respawned_tick < g_mp_respawn_per_tick)
 		{
+			++s_respawned_tick; // creating an avatar actor costs ~20 ms: bots dying together must not respawn in one tick
+			const u64 rq0 = CPU::QPC();
 			mp_forget_avatar(X->ID.value());
 			mp_avatar_remove(X->ID.value());
+			const u64 rq1 = CPU::QPC();
 			Fvector p = ai().alife().graph().actor()->o_Position;
 			X->mp_dead_av = FALSE;
 			X->mp_health = 100.f;
 			X->mp_req_set = FALSE;
 			X->mp_has_avatar = FALSE;
-			if (mp_avatar_add(X->ID.value(), p, &X->mp_pos))
+			if (mp_avatar_add(X->ID.value(), p, &X->mp_pos, ai().alife().graph().actor()->m_tNodeID))
 			{
+				{ const float k = 1000.f / float(CPU::qpc_freq); Msg("[mp] respawn cost remove=%.1f ms add=%.1f ms", float(rq1 - rq0) * k, float(CPU::QPC() - rq1) * k); }
 				X->mp_has_avatar = TRUE;
 				X->mp_move_t = now;
 				auto av = const_cast<CALifeSimulator*>(ai().get_alife())->m_avatars.find(X->ID.value());
@@ -622,10 +632,28 @@ void xrServer::mp_UpdateAvatars()
 	}
 }
 
+void xrServer::mp_ForwardEvent(u16 dest, NET_Packet& P, u32 flags)
+{
+	struct F
+	{
+		xrServer* S; u16 dest; NET_Packet* P; u32 flags;
+		void operator()(IClient* c)
+		{
+			xrClientData* CL = static_cast<xrClientData*>(c);
+			if (!CL->mp_remote || !CL->mp_active || !CL->flags.bConnected) return;
+			if (CL->mp_known.find(dest) != CL->mp_known.end()) S->SendTo(CL->ID, *P, flags);
+		}
+	} f = {this, dest, &P, flags};
+	ForEachClientDoSender(f);
+}
+
 void xrServer::mp_Replicate()
 {
 	mp_scope _mp(MP_REP);
+	const u64 q0 = CPU::QPC();
 	mp_UpdateAvatars();
+	const u64 q1 = CPU::QPC();
+	s_spawn_left = g_mp_spawn_budget; s_rep_spawns = s_rep_destroys = 0;
 	static u32 s_last_fired = 0;
 	if (s_cs.fired != s_last_fired && Device.dwTimeGlobal - s_cs.t >= 5000)
 	{
@@ -649,6 +677,7 @@ void xrServer::mp_Replicate()
 		}
 	} f = {this, now, period};
 	ForEachClientDoSender(f);
+	{ const float k = 1000.f / float(CPU::qpc_freq), a = float(q1 - q0) * k, r = float(CPU::QPC() - q1) * k; if (a + r > 10.f) Msg("[mp] slow rep %.1f ms: avatars=%.1f replicate=%.1f spawns=%u destroys=%u", a + r, a, r, s_rep_spawns, s_rep_destroys); }
 }
 
 // mp: client asked for its connection data. The mirror gets game type, a player-less game state (+ game time)
