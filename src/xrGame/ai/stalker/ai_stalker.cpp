@@ -952,7 +952,7 @@ void CAI_Stalker::net_Import(NET_Packet& P)
 	//	fEntityHealth = health;
 
 	P.r_u32(N.dwTimeStamp);
-	if (MP_MIRROR()) N.dwTimeStamp = Level().timeServer(); // mp: arrival time, see g_mp_interp_delay
+	if (MP_MIRROR()) N.dwTimeStamp = Level().timeServer() - _min(N.dwTimeStamp, 500u); // mp: arrival time minus the sample's age on the worker (= its true time), see g_mp_interp_delay
 	P.r_u8(flags);
 	P.r_vec3(N.p_pos);
 	P.r_float /*r_angle8*/(N.o_model);
@@ -969,7 +969,7 @@ void CAI_Stalker::net_Import(NET_Packet& P)
 	graph_vertex_id = ai_location().game_vertex_id();
 	P.r(&graph_vertex_id, sizeof(GameGraph::_GRAPH_ID));
 
-	if (NET.empty() || (NET.back().dwTimeStamp < N.dwTimeStamp))
+	if (NET.empty() || (NET.back().dwTimeStamp + (MP_MIRROR() ? 8u : 0u) < N.dwTimeStamp)) // mp: the same worker sample re-arrives with ~1 ms jitter
 	{
 		NET.push_back(N);
 		NET_WasInterpolating = TRUE;

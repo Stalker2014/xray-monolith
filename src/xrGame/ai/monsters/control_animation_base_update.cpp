@@ -160,8 +160,8 @@ void CControlAnimationBase::mp_locomotion()
 	if (accel_chain_get(m_mp_actual, m, n, a))
 	{
 		cur_anim_info().set_motion(n);
-		if (a < 0.5f) a += 0.5f;
-		cur_anim_info().speed._set_target(a);
+		// stock adds 0.5 below 0.5 (keeps a physically driven clip alive); a replica creeping at 0.1-0.3 m/s would play at up to 2x its ground speed
+		cur_anim_info().speed._set_target(_max(a, 0.05f));
 	}
 }
 
@@ -186,7 +186,7 @@ void CControlAnimationBase::mp_log()
 	Msg("[animlog-m] f=%u t=%u id=%u %s clip=%s(%d) idx=%u cyc=%.3f/%.3f rate=%.2f dspd=%.2f auth=%.2f foot=%.2f real=%.2f smooth=%.2f slide=%.2f facing=%.2f travel=%.2f replica=%d act=%d",
 	    Device.dwFrame, Device.dwTimeGlobal, m_object->ID(), m_object->cName().c_str(), (m < eAnimCount && m_anim_storage[m]) ? m_anim_storage[m]->target_name.c_str() : "-", (int)m, cur_anim_info().index,
 	    b ? b->timeCurrent : 0.f, b ? b->timeTotal : 0.f, rate, dspd, auth, foot, inst, m_mp_actual, foot > 0.05f ? inst / foot : 0.f, -fx, trav, (int)m_mp_replica, (int)m_tAction);
-	if (Device.dwFrame % 20 == 0) FlushLog();
+	{ static u32 ft; if (Device.dwTimeGlobal - ft > 1000) { ft = Device.dwTimeGlobal; FlushLog(); } } // 1 Hz: a per-20-frame flush stalled the mirror ~35 ms and polluted the measurement
 }
 
 void CControlAnimationBase::clear_override_animation()
