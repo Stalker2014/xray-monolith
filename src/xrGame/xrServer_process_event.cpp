@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "xrServer.h"
+#include "../xrCore/mp_systime.h"
 #include "game_sv_single.h"
 #include "alife_simulator.h"
 #include "xrserver_objects.h"
@@ -44,8 +45,10 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
 			game->AddDelayedEvent(P, game_event_type, timestamp, sender);
 		}
 		break;
-	case GE_INFO_TRANSFER:
 	case GE_WPN_STATE_CHANGE:
+		if (MP_WORKER()) mp_ForwardEvent(destination, P, MODE); // protocol 13.8: weapon state (fire/reload/ammo) of replicated held weapons
+		// fallthrough
+	case GE_INFO_TRANSFER:
 	case GE_ZONE_STATE_CHANGE:
 	case GE_ACTOR_JUMPING:
 	case GEG_PLAYER_PLAY_HEADSHOT_PARTICLE:

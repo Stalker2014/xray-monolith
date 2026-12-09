@@ -9,6 +9,7 @@
 #include "Render.h"
 #include "Irenderable.h"
 #include "../../Include/xrRender/Kinematics.h"
+#include "../xrCore/mp_systime.h"
 
 BOOL mt_Scheduler = TRUE;
 BOOL mt_SchedulerRT = FALSE;
@@ -143,6 +144,33 @@ void XRay::Engine::CalculateBonesThread()
         snapshot.pKin->CalculateBones(TRUE);
 }
 
+extern LONGLONG mp_qpc(); // device.cpp
+extern void mp_ph_add(int i, LONGLONG t0);
+// mp: run the parallel task list, timing each task: a task over 6 ms is logged with its function RVA (resolve with the PDB) so an anonymous delegate can be named.
+static void mp_run_parallel(xr_vector<xr_delegate<void()>>& v)
+{
+	const LONGLONG q0 = mp_qpc();
+	for (u32 pit = 0; pit < v.size(); pit++)
+	{
+		const LONGLONG t0 = mp_qpc();
+		v[pit]();
+		if (g_mp_headless)
+		{
+			LARGE_INTEGER f; QueryPerformanceFrequency(&f);
+			const double ms = double(mp_qpc() - t0) * 1000.0 / f.QuadPart;
+			if (ms > 6.0)
+			{
+				const char* raw = reinterpret_cast<const char*>(&v[pit]);
+				const u64 fn = *reinterpret_cast<const u64*>(raw + 8), base = (u64)GetModuleHandleA(nullptr);
+				Msg("[mp] slow parallel task #%u/%u %.1f ms (fn rva 0x%llx)", pit, (u32)v.size(), ms, (unsigned long long)(fn - base));
+			}
+		}
+	}
+	v.clear();
+	mp_ph_add(2, q0);
+}
+
+extern BOOL g_mp_gc_idle; // device.cpp
 extern BOOL psLua_ParallelGC;
 int psLua_ParallelGC_CallAmount = 25;
 void XRay::Engine::GameThread()
@@ -182,15 +210,15 @@ void XRay::Engine::GameThread()
 
 	{
 		PROF_EVENT("seqParallel", PROF_CAT(GameLogic));
-		for (u32 pit = 0; pit < Device.seqParallel.size(); pit++)
-			Device.seqParallel[pit]();
-		Device.seqParallel.clear();
+		mp_run_parallel(Device.seqParallel);
 	}
 
 	// Physics contact callbacks in seqFrameMT can enter Lua. Do before GC
 	{
 		PROF_EVENT("seqFrameMT", PROF_CAT(GameLogic));
+		const LONGLONG q0 = mp_qpc();
 		Device.seqFrameMT.Process(rp_Frame);
+		mp_ph_add(3, q0);
 	}
 
     // demonized: While Renderer prepares frame and GPU renders it, use time opportunity to repeatedly call Lua GC with small step value
@@ -198,6 +226,7 @@ void XRay::Engine::GameThread()
     static auto LuaGC = []()
     {
         PROF_EVENT("seqLuaGC", PROF_CAT(Script));
+        const LONGLONG q0 = mp_qpc();
         // Do at least once
         do
         {
@@ -210,7 +239,8 @@ void XRay::Engine::GameThread()
             }
 
         } while (Device.isRendering && Device.LuaGCCount < psLua_ParallelGC_CallAmount);
+        mp_ph_add(4, q0);
     };
-    if (psLua_ParallelGC && Device.LuaGC)
+    if (psLua_ParallelGC && Device.LuaGC && !g_mp_gc_idle)
         Device.secondary_tasks.run(LuaGC);
 }
