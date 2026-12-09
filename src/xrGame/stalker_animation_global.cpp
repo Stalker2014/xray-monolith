@@ -18,6 +18,7 @@
 #include "weapon.h"
 #include "missile.h"
 #include "stalker_animation_manager_impl.h"
+#include "../xrCore/mp_systime.h"
 
 using namespace StalkerSpace;
 
@@ -78,6 +79,12 @@ MotionID CStalkerAnimationManager::assign_global_animation(bool& animation_movem
 {
 	if (m_global_selector)
 		return (m_global_selector(animation_movement_controller));
+
+	if (MP_MIRROR()) // mp: the worker's choice (critical-wound reaction, panic run), its planner/physics inputs do not exist on a replica
+	{
+		animation_movement_controller = false;
+		return (m_mp_global);
+	}
 
 	animation_movement_controller = false;
 

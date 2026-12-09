@@ -138,7 +138,7 @@ bool CStalkerAnimationManager::standing() const
 	// mp: a replica has no physics-controlled speed (movement manager m_speed stays 0), which made it permanently "standing"
 	// (idle clip while the body slid). Use the replicated worker movement type instead.
 	if (MP_MIRROR())
-		return (eMovementTypeStand == movement.movement_type());
+		return (eMovementTypeStand == movement.movement_type() || m_mp_speed < 0.15f); // the worker is also "standing" when its body does not move although the planner asks for walk
 
 	if (movement.speed(obj.character_physics_support()->movement()) < EPS_L)
 		return (true);

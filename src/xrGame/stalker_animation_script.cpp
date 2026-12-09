@@ -13,6 +13,25 @@
 #include "game_object_space.h"
 #include "script_callback_ex.h"
 #include "ai_space.h"
+#include "../xrCore/mp_systime.h"
+
+void CStalkerAnimationManager::mp_get_anim(MotionID& script, bool& hand, MotionID& global)
+{
+	hand = false;
+	if (m_script_animations.empty()) script = MotionID();
+	else { script = m_script_animations.front().animation(); hand = m_script_animations.front().hand_usage(); }
+	global = m_global.animation();
+}
+
+void CStalkerAnimationManager::mp_set_anim(const MotionID& script, bool hand, const MotionID& global)
+{
+	m_mp_global = global;
+	if (!script) { if (!m_script_animations.empty()) m_script_animations.clear(); return; }
+	if (!m_script_animations.empty() && m_script_animations.front().animation() == script) return;
+	m_script_animations.clear();
+	m_start_new_script_animation = true;
+	m_script_animations.push_back(CStalkerAnimationScript(script, hand, false)); // false: the position is replicated, the clip must not move the body
+}
 
 void CStalkerAnimationManager::script_play_callback(CBlend* blend)
 {
@@ -36,6 +55,7 @@ void CStalkerAnimationManager::script_play_callback(CBlend* blend)
 #endif
 
 	if (
+		!MP_MIRROR() && // mp: a replica follows the worker's queue (mp_set_anim), a cycle end must not pop it
 		pair.animation() &&
 		!animations.empty() &&
 		(pair.animation() == animations.front().animation())

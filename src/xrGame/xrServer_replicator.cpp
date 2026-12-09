@@ -23,6 +23,7 @@
 #include "ai/monsters/basemonster/base_monster.h"
 #include "ai/monsters/control_animation_base.h"
 #include "stalker_movement_manager_smart_cover.h"
+#include "stalker_animation_manager.h"
 #include "../xrCDB/xr_area.h"
 #include "../xrEngine/GameMtlLib.h"
 
@@ -172,6 +173,12 @@ static void mp_write_anim_inputs(NET_Packet& P, CSE_Abstract* E)
 		P.w_u8(s ? (u8)s->movement().mental_state() : 0);
 		P.w_u8(s ? (u8)s->movement().movement_type() : 0);
 		P.w_float(s ? s->movement().head_orientation().current.yaw : 0.f); // sight/head direction: danger-mode legs/strafe pick the direction against it
+		{ // script (campfire, guard, ...) and global (critical wound, panic) animation the worker plays, protocol 13.9
+			MotionID sm, gm; bool hand = false;
+			if (s) s->animation().mp_get_anim(sm, hand, gm);
+			P.w_u8(u8((sm ? 1 : 0) | (gm ? 2 : 0) | (hand ? 4 : 0)));
+			P.w_u16(sm.idx); P.w_u16(sm.slot); P.w_u16(gm.idx); P.w_u16(gm.slot);
+		}
 	}
 	else if (smart_cast<CSE_ALifeMonsterBase*>(E) || smart_cast<CSE_ALifeMonsterZombie*>(E))
 	{
@@ -448,6 +455,9 @@ void xrServer::mp_ProcessFire(xrClientData* X, const xrClientData::mp_fire_t& f,
 	}
 	Fvector end = {f.o.x + d.x * _min(tw, range), f.o.y + d.y * _min(tw, range), f.o.z + d.z * _min(tw, range)};
 	CEntityAlive* ea = got && R.O ? smart_cast<CEntityAlive*>(R.O) : nullptr;
+	// a respawned avatar's actor is not online for a few ticks: no shooter object, and the stalker/monster hit handlers dereference SHit::who
+	// (found by audit of the respawn path, see the intermediate-build crash after avatar respawns, protocol 13.9)
+	if (ea && ea->g_Alive() && !shooter) { s_cs.bad++; return; }
 	if (ea && ea->g_Alive() && (smart_cast<CAI_Stalker*>(ea) || smart_cast<CBaseMonster*>(ea)))
 	{
 		SHit H;
@@ -561,6 +571,7 @@ void xrServer::mp_UpdateAvatars()
 			mp_forget_avatar(X->ID.value());
 			mp_avatar_remove(X->ID.value());
 			const u64 rq1 = CPU::QPC();
+			if (!ai().alife().graph().actor()) continue; // ghost actor gone (level change / shutdown): retry next tick, the avatar stays removed
 			Fvector p = ai().alife().graph().actor()->o_Position;
 			X->mp_dead_av = FALSE;
 			X->mp_health = 100.f;
