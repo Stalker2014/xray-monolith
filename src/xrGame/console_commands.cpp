@@ -3092,6 +3092,7 @@ void CCC_RegisterCommands()
 
 	// demonized: GC step that is used for repeated calls on second thread while frame is rendering, limit to small values
 	CMD4(CCC_Integer, "lua_parallel_gcstep", &psLua_ParallelGCStep, 1, 100);
+	{ extern int g_mp_lua_gc_pause; CMD4(CCC_Integer, "mp_lua_gc_pause", &g_mp_lua_gc_pause, 0, 1000); }
 	CMD4(CCC_Integer, "lua_parallel_gc_call_amount", &psLua_ParallelGC_CallAmount, 1, 50);
 	CMD4(CCC_Integer, "lua_parallel_gc_debug", &psLua_ParallelGC_debug, 0, 1);
 	CMD4(CCC_Integer, "lua_parallel_gc", &psLua_ParallelGC, 0, 1);

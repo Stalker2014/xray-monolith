@@ -26,6 +26,9 @@ class CStalkerAnimationManager
 public:
 	void mp_log() const; // mp: per-frame mirror animation dump (mp_animlog)
 	int legs_direction_dbg() const { return (int)m_current_direction; } // mp: mirror log
+	// mp (protocol 13.9): the worker's script/global animation, replicated and re-applied on a replica through the stock play_script/play_global
+	void mp_get_anim(MotionID& script, bool& hand, MotionID& global);
+	void mp_set_anim(const MotionID& script, bool hand, const MotionID& global);
 	typedef xr_deque<CStalkerAnimationScript> SCRIPT_ANIMATIONS;
 	typedef MonsterSpace::EMovementDirection EMovementDirection;
 	typedef MonsterSpace::EBodyState EBodyState;
@@ -37,6 +40,11 @@ public:
 private:
 	const CStalkerAnimationData* m_data_storage;
 	SCRIPT_ANIMATIONS m_script_animations;
+	MotionID m_mp_global; // mirror: global animation the worker plays
+	float m_mp_speed = 1.f; // mirror: measured speed of the replica (stands in for the physics speed the stock standing() reads)
+public:
+	void mp_set_speed(float v) { m_mp_speed = v; }
+private:
 
 private:
 	CStalkerAnimationPair m_global;

@@ -919,7 +919,7 @@ void CAI_Stalker::net_Export(NET_Packet& P)
 	P.w_stringZ(m_sStartDialog);
 }
 
-struct mp_st_in_t { u32 t; u8 body, mental, mtype; float head; };
+struct mp_st_in_t { u32 t; u8 body, mental, mtype; float head; MotionID sm, gm; bool hand; };
 static xr_map<u16, xr_deque<mp_st_in_t>> s_mp_st_q; // pruned by mp_stalker_anim_forget (net_Destroy)
 struct mp_anim_t { Fvector pos; u32 t; float speed; };
 static xr_map<u16, mp_anim_t> s_mp_anim; // mirror: per-replica speed smoothing
@@ -930,10 +930,10 @@ void mp_stalker_anim_forget(u16 id)
 	s_mp_anim.erase(id);
 	s_mp_st_log.erase(id);
 }
-void mp_stalker_anim_push(u16 id, u8 b, u8 m, u8 t, float head)
+void mp_stalker_anim_push(u16 id, u8 b, u8 m, u8 t, float head, const MotionID& sm, const MotionID& gm, bool hand)
 {
 	auto& q = s_mp_st_q[id];
-	q.push_back({Level().timeServer(), b, m, t, head});
+	q.push_back({Level().timeServer(), b, m, t, head, sm, gm, hand});
 	while (q.size() > 16) q.pop_front();
 }
 
@@ -983,7 +983,12 @@ void CAI_Stalker::net_Import(NET_Packet& P)
 	{ // mp: animation inputs appended by xrServer::mp_ReplicateTo (mp_write_anim_inputs), always present
 		const u8 b = P.r_u8(), m = P.r_u8(), t = P.r_u8();
 		const float head = P.r_float();
-		mp_stalker_anim_push(ID(), b, m, t, head);
+		const u8 af = P.r_u8();
+		MotionID sm, gm;
+		sm.idx = P.r_u16(); sm.slot = P.r_u16(); gm.idx = P.r_u16(); gm.slot = P.r_u16();
+		if (!(af & 1)) sm = MotionID();
+		if (!(af & 2)) gm = MotionID();
+		mp_stalker_anim_push(ID(), b, m, t, head, sm, gm, (af & 4) != 0);
 	}
 
 	setVisible(TRUE);
@@ -1077,12 +1082,16 @@ void CAI_Stalker::UpdateCL()
 				vel.div(dt);
 				an.speed = an.speed * 0.85f + vel.magnitude() * 0.15f; // smooth: per-frame deltas jitter
 			}
+			animation().mp_set_speed(an.speed);
 			// the worker's own movement manager state (replicated input, delayed like the position interpolation), speed only as a fallback
 			auto& q = s_mp_st_q[ID()];
 			const u32 tq = Level().timeServer() - g_mp_interp_delay;
 			while (q.size() > 1 && q[1].t <= tq) q.pop_front();
 			if (!q.empty())
+			{
 				movement().mp_force_state((EBodyState)q.front().body, (EMentalState)q.front().mental, (EMovementType)q.front().mtype);
+				animation().mp_set_anim(q.front().sm, q.front().hand, q.front().gm);
+			}
 			else
 				movement().mp_force_state(eBodyStateStand, eMentalStateFree, an.speed > 3.2f ? eMovementTypeRun : an.speed > 0.4f ? eMovementTypeWalk : eMovementTypeStand);
 			movement().m_body.current.yaw = movement().m_body.target.yaw = angle_normalize_signed(NET_Last.o_model);

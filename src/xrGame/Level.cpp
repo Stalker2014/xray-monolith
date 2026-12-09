@@ -1333,11 +1333,21 @@ bool CLevel::Load(u32 dwNum)
 }
 
 // demonized: called from Device, via Device.LuaGC pointer
+int g_mp_lua_gc_pause = 250; // mp worker: start a new collection cycle only when the heap reached this % of the heap after the last one (0 = stock: step every frame)
 int CLevel::LuaGC()
 {
 	mp_scope _mp(MP_LUA);
     const u64 t0 = CPU::QPC();
+    // mp: LUA_GCSTEP forces collector work every frame regardless of the collector's own pause, so a cycle (with its 15-50 ms indivisible
+    // atomic phase) ended every ~10 s. Honour a pause ourselves: idle until the heap grew, then step the cycle to its end. Same collector, fewer cycles.
+    static bool s_cycle = false; static int s_base_kb = 0;
+    if (MP_WORKER() && g_mp_lua_gc_pause > 0 && !s_cycle)
+    {
+        if (lua_gc(ai().script_engine().lua(), LUA_GCCOUNT, 0) < s_base_kb / 100 * g_mp_lua_gc_pause) return 0;
+        s_cycle = true;
+    }
     const int r = lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLua_ParallelGCStep);
+    if (r && s_cycle) { s_cycle = false; s_base_kb = lua_gc(ai().script_engine().lua(), LUA_GCCOUNT, 0); }
     if (MP_WORKER())
     { // mp: slow GC steps (an indivisible LuaJIT phase shows up as one long step)
         const float ms = float(CPU::QPC() - t0) * 1000.f / float(CPU::qpc_freq);
