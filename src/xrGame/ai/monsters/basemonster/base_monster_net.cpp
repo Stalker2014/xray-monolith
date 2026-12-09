@@ -72,7 +72,8 @@ void CBaseMonster::net_Import(NET_Packet& P)
 	SetfHealth(health);
 
 	P.r_u32(N.dwTimeStamp);
-	if (MP_MIRROR()) N.dwTimeStamp = Level().timeServer(); // mp: arrival time, see g_mp_interp_delay
+	const u32 svts = N.dwTimeStamp;
+	if (MP_MIRROR()) N.dwTimeStamp = Level().timeServer() - _min(N.dwTimeStamp, 500u); // mp: arrival time minus the sample's age on the worker (= its true time), see g_mp_interp_delay
 	P.r_u8(flags);
 	P.r_vec3(N.p_pos);
 	P.r_float /*r_angle8*/(N.o_model);
@@ -87,7 +88,8 @@ void CBaseMonster::net_Import(NET_Packet& P)
 	P.r(&l_game_vertex_id, sizeof(l_game_vertex_id));
 	P.r(&l_game_vertex_id, sizeof(l_game_vertex_id));
 
-	if (NET.empty() || (NET.back().dwTimeStamp < N.dwTimeStamp))
+	{ extern int g_mp_animlog_id; extern u32 g_mp_animlog_until; if (MP_MIRROR() && ((int)ID() == g_mp_animlog_id || g_mp_animlog_id == -2) && Device.dwTimeGlobal < g_mp_animlog_until) Msg("[netin] id=%u t=%u srv=%u x=%.3f z=%.3f yaw=%.2f nq=%u", ID(), N.dwTimeStamp, svts, N.p_pos.x, N.p_pos.z, N.o_model, (u32)NET.size()); }
+	if (NET.empty() || (NET.back().dwTimeStamp + (MP_MIRROR() ? 8u : 0u) < N.dwTimeStamp)) // mp: the same worker sample re-arrives with ~1 ms jitter
 	{
 		NET.push_back(N);
 		NET_WasInterpolating = TRUE;

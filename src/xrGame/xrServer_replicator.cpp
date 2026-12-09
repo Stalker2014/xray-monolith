@@ -27,7 +27,7 @@
 #include "../xrEngine/GameMtlLib.h"
 
 float g_mp_rep_radius = 200.f;
-int g_mp_rep_hz = 10;
+int g_mp_rep_hz = 20; // NPC samples are ~100 ms apart: sampling at 20 Hz halves the age of the newest one on the mirror
 int g_mp_spawn_per_tick = 24; // spawns sent to one client per replication tick: a join (hundreds of NPCs at once) cost the worker 100+ ms in one tick
 float g_mp_max_speed = 10.f; // m/s, server-side clamp on avatar movement (xz)
 float g_mp_teleport_limit = 50.f; // m, a request further than this from the avatar is rejected outright
@@ -134,8 +134,28 @@ static bool mp_is_dead(CSE_Abstract* E)
 // live object position instead, so mirrors interpolate fresh data.
 static void mp_refresh(CSE_Abstract* E)
 {
-	if (E->cast_creature_abstract() && !smart_cast<CSE_ALifeCreatureActor*>(E)) // avatars: the entity is authoritative
-		if (CObject* o = Level().Objects.net_Find(E->ID)) E->o_Position = o->Position();
+	if (CSE_ALifeCreatureAbstract* cr = E->cast_creature_abstract())
+	{
+		if (smart_cast<CSE_ALifeCreatureActor*>(E)) return; // avatars: the entity is authoritative
+		CObject* o = Level().Objects.net_Find(E->ID);
+		if (!o) return;
+		E->o_Position = o->Position();
+		cr->timestamp = 0;
+		// NPC positions only change when the object's shedule update runs (100..250 ms), not at the replication tick: sampling Position() at the
+		// tick aliased against that cadence (10 Hz tick vs ~100 ms updates: a fast, fast, slow speed pattern on the mirror). Replicate the object's own
+		// (time, position) sample instead, and its age in 'timestamp' (unused by the mirror otherwise) so the mirror stamps it with its true time.
+		if (CCustomMonster* cm = smart_cast<CCustomMonster*>(o))
+			if (!cm->NET.empty())
+			{
+				const CCustomMonster::net_update& n = cm->NET.back();
+				const u32 now = Level().timeServer();
+				if (n.dwTimeStamp <= now && now - n.dwTimeStamp < 1000)
+				{
+					E->o_Position = n.p_pos;
+					cr->timestamp = now - n.dwTimeStamp;
+				}
+			}
+	}
 }
 
 // mp: animation-driving inputs of the worker's live AI object, appended to the entity record (read at the end of
