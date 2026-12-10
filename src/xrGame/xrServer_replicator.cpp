@@ -7,6 +7,7 @@
 #include "stdafx.h"
 #include "../xrCore/mp_systime.h"
 #include "xrServer.h"
+#include "mp_player.h"
 #include "xrMessages.h"
 #include "xrServer_Objects_ALife_All.h"
 #include "level.h"
@@ -568,6 +569,7 @@ void xrServer::mp_UpdateAvatars()
 		{
 			++s_respawned_tick; // creating an avatar actor costs ~20 ms: bots dying together must not respawn in one tick
 			const u64 rq0 = CPU::QPC();
+			const u16 mp_old_eid = X->mp_avatar_eid; // the respawn creates a new entity: player state must follow (mp_player_migrate)
 			mp_forget_avatar(X->ID.value());
 			mp_avatar_remove(X->ID.value());
 			const u64 rq1 = CPU::QPC();
@@ -585,6 +587,7 @@ void xrServer::mp_UpdateAvatars()
 				auto av = const_cast<CALifeSimulator*>(ai().get_alife())->m_avatars.find(X->ID.value());
 				if (av != const_cast<CALifeSimulator*>(ai().get_alife())->m_avatars.end()) X->mp_avatar_eid = av->second.id;
 				s_cs.respawns++;
+				if (mp_old_eid != 0xffff && mp_old_eid != X->mp_avatar_eid) mp_player_migrate(mp_old_eid, X->mp_avatar_eid);
 				Msg("[mp] avatar 0x%08x RESPAWNED at (%.1f,%.1f,%.1f) new entity id=%u", X->ID.value(), X->mp_pos.x, X->mp_pos.y, X->mp_pos.z, X->mp_avatar_eid);
 			}
 			continue;

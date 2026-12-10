@@ -16,11 +16,16 @@ class CGameTaskManager
 
 	Flags8 m_flags;
 	u32 m_actual_frame;
+	u16 m_owner; // mp: entity id of the player this manager belongs to (0 = the ghost/default actor, the only one in single player)
+	shared_str m_active_id; // mp: active task of a non-default owner (the default owner keeps the global g_active_task_id: it is saved/loaded)
+	const shared_str& ActiveId() const;
 protected:
 	void UpdateActiveTask();
 public:
 
-	CGameTaskManager();
+	explicit CGameTaskManager(u16 owner = 0);
+	u16 Owner() const { return m_owner; }
+	void Rekey(u16 new_owner); // mp: the owner respawned as a new entity; its task data was moved in the registry container
 	~CGameTaskManager();
 
 	vGameTasks& GetGameTasks();

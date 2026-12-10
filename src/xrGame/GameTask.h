@@ -36,6 +36,8 @@ public:
 
 class CGameTask
 {
+public:
+	u16 m_owner = 0; // mp: entity id of the task owner (0 = the ghost/default actor), set by CGameTaskManager::GiveGameTaskToActor
 private:
 	ETaskState m_task_state;
 	ETaskType m_task_type;

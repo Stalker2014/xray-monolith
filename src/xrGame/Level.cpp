@@ -5,6 +5,7 @@
 #include "xrEngine/IGame_Persistent.h"
 #include "ParticlesObject.h"
 #include "Level.h"
+#include "mp_player.h"
 #include "HUDManager.h"
 #include "xrServer.h"
 #include "NET_Queue.h"
@@ -364,6 +365,8 @@ CLevel::~CLevel()
     xr_delete(m_level_debug);
 #endif
     xr_delete(m_map_manager);
+    for (auto& kv : m_owner_task_mgrs) xr_delete(kv.second);
+    m_owner_task_mgrs.clear();
     delete_data(m_game_task_manager);
     // here we clean default trade params
     // because they should be new for each saved/loaded game
@@ -1190,9 +1193,11 @@ void CLevel::OnFrame()
 			Device.seqParallel.push_back(xr_make_delegate(m_map_manager, &CMapManager::Update));
 		else
 			MapManager().Update();
-
         if (!mt_TaskManager && Device.dwPrecacheFrame == 0)
+        {
             GameTaskManager().UpdateTasks();
+            GameTaskManagersUpdate();
+        }
 	}
 
 	// Inherited update
@@ -1988,10 +1993,51 @@ bool CLevel::IsClient()
 	return true;
 }
 
+CGameTaskManager& CLevel::GameTaskManagerFor(u16 owner)
+{
+	if (owner == 0 || owner == 0xffff || !mp_is_avatar(owner)) return *m_game_task_manager; // only avatars get their own list
+	auto it = m_owner_task_mgrs.find(owner);
+	if (it != m_owner_task_mgrs.end()) return *it->second;
+	CGameTaskManager* m = xr_new<CGameTaskManager>(owner);
+	m_owner_task_mgrs[owner] = m;
+	Msg("[mp] task manager created for owner=%u (managers=%u)", (u32)owner, (u32)m_owner_task_mgrs.size() + 1);
+	return *m;
+}
+
+void CLevel::GameTaskManagersUpdate()
+{
+	for (auto& kv : m_owner_task_mgrs) kv.second->UpdateTasks();
+}
+
+void CLevel::GameTaskManagersReset()
+{
+	for (auto& kv : m_owner_task_mgrs) kv.second->ResetStorage();
+}
+
+void CLevel::RekeyPlayer(u16 old_id, u16 new_id)
+{
+	auto it = m_owner_task_mgrs.find(old_id);
+	if (it != m_owner_task_mgrs.end())
+	{
+		CGameTaskManager* m = it->second;
+		m_owner_task_mgrs.erase(it);
+		m->Rekey(new_id);
+		m_owner_task_mgrs[new_id] = m;
+	}
+	MapManager().RekeyOwner(old_id, new_id);
+}
+
+void CLevel::GameTaskManagersRelcase(CMapLocation* ml)
+{
+	GameTaskManager().MapLocationRelcase(ml);
+	for (auto& kv : m_owner_task_mgrs) kv.second->MapLocationRelcase(ml);
+}
+
 void CLevel::OnAlifeSimulatorUnLoaded()
 {
 	MapManager().ResetStorage();
 	GameTaskManager().ResetStorage();
+	GameTaskManagersReset();
 	delete_data(m_debug_render_queue);
 	delete_data(m_debug_render_queue_immediate);
 }
@@ -2000,6 +2046,7 @@ void CLevel::OnAlifeSimulatorLoaded()
 {
 	MapManager().ResetStorage();
 	GameTaskManager().ResetStorage();
+	GameTaskManagersReset();
 	delete_data(m_debug_render_queue);
 	delete_data(m_debug_render_queue_immediate);
 }
