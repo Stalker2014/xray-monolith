@@ -46,6 +46,7 @@ public:
 	void ReloadSpots();
 	bool GetMapLocationsForObject(u16 id, xr_vector<CMapLocation*>& res);
 	void OnObjectDestroyNotify(u16 id);
+	void RekeyOwner(u16 old_id, u16 new_id) { for (auto& k : Locations()) if (k.owner == old_id) k.owner = new_id; } // mp: respawn
 	void ResetStorage() { m_locations = NULL; m_removed_spots.clear_not_free(); };
 #ifdef DEBUG
 	void					Dump						();

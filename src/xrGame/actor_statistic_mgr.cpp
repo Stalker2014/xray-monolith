@@ -111,10 +111,10 @@ s32 SStatSectionData::GetTotalPoints() const
 	return res;
 }
 
-CActorStatisticMgr::CActorStatisticMgr()
+CActorStatisticMgr::CActorStatisticMgr(u16 owner)
 {
 	m_actor_stats_wrapper = xr_new<CActorStatisticsWrapper>();
-	m_actor_stats_wrapper->registry().init(0);
+	m_actor_stats_wrapper->registry().init(owner);
 }
 
 CActorStatisticMgr::~CActorStatisticMgr()

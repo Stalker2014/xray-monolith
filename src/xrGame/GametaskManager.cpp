@@ -13,6 +13,7 @@
 #include "ui/UIMapWnd.h"
 #include "..\..\xrEngine\x_ray.h"
 #include "string_table.h"
+#include "mp_player.h"
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -44,15 +45,15 @@ bool task_prio_pred(const SGameTaskKey& k1, const SGameTaskKey& k2)
 	return k1.game_task->m_priority > k2.game_task->m_priority;
 }
 
-CGameTaskManager::CGameTaskManager()
+CGameTaskManager::CGameTaskManager(u16 owner) : m_owner(owner)
 {
 	m_gametasks_wrapper = xr_new<CGameTaskWrapper>();
-	m_gametasks_wrapper->registry().init(0); // actor's id
+	m_gametasks_wrapper->registry().init(owner); // owner's entity id (0 = the ghost/default actor)
 	m_flags.zero();
 	m_flags.set(eChanged, TRUE);
 	m_gametasks = NULL;
 
-	if (g_active_task_id.size())
+	if (m_owner == 0 && g_active_task_id.size())
 	{
 		CGameTask* t = HasGameTask(g_active_task_id, true);
 		if (t)
@@ -65,7 +66,7 @@ CGameTaskManager::CGameTaskManager()
 CGameTaskManager::~CGameTaskManager()
 {
 	delete_data(m_gametasks_wrapper);
-	g_active_task_id = NULL;
+	if (m_owner == 0) g_active_task_id = NULL;
 }
 
 vGameTasks& CGameTaskManager::GetGameTasks()
@@ -93,6 +94,8 @@ CGameTask* CGameTaskManager::HasGameTask(const shared_str& id, bool only_inproce
 
 CGameTask* CGameTaskManager::GiveGameTaskToActor(CGameTask* t, u32 timeToComplete, bool bCheckExisting, u32 timer_ttl)
 {
+	t->m_owner = m_owner;
+	mp_ctx_scope ctx(m_owner); // the task's map location belongs to its owner
 	t->CommitScriptHelperContents();
 	if (/* bCheckExisting &&*/ HasGameTask(t->m_ID, true))
 	{
@@ -140,7 +143,7 @@ void CGameTaskManager::SetTaskState(CGameTask* t, ETaskState state)
 	if (ActiveTask() == t)
 	{
 		//SetActiveTask	("");
-		g_active_task_id = "";
+		if (m_owner == 0) g_active_task_id = ""; else m_active_id = "";
 	}
 
 	if (CurrentGameUI())
@@ -162,7 +165,7 @@ void CGameTaskManager::UpdateTasks()
 {
 	if (Device.Paused()) return;
 
-	Level().MapManager().DisableAllPointers();
+	if (m_owner == 0) Level().MapManager().DisableAllPointers();
 
 	u32 task_count = GetGameTasks().size();
 	if (0 == task_count) return;
@@ -192,7 +195,7 @@ void CGameTaskManager::UpdateTasks()
 	}
 
 	CGameTask* t = ActiveTask();
-	if (t)
+	if (t && m_owner == 0)
 	{
 		CMapLocation* ml = t->LinkedMapLocation();
 		if (ml && !ml->PointerEnabled())
@@ -234,9 +237,20 @@ void CGameTaskManager::RPC_UpdateTaskName()
 		snprintf(discord_gameinfo.task_name, 128, xr_ToUTF8(*CStringTable().translate(tr->m_Title)));
 }
 
+void CGameTaskManager::Rekey(u16 new_owner)
+{
+	m_owner = new_owner;
+	m_gametasks_wrapper->registry().init(new_owner);
+	m_gametasks = NULL; // cached pointer into the old registry entry
+	for (auto& k : GetGameTasks()) if (k.game_task) k.game_task->m_owner = new_owner;
+	m_flags.set(eChanged, TRUE);
+}
+
+const shared_str& CGameTaskManager::ActiveId() const { return m_owner == 0 ? g_active_task_id : m_active_id; }
+
 CGameTask* CGameTaskManager::ActiveTask()
 {
-	const shared_str& t_id = g_active_task_id;
+	const shared_str& t_id = ActiveId();
 	if (!t_id.size()) return NULL;
 	return HasGameTask(t_id, true);
 }
@@ -254,7 +268,7 @@ void CGameTaskManager::SetActiveTask(CGameTask* task)
 	VERIFY(task);
 	if (task)
 	{
-		g_active_task_id = task->m_ID;
+		if (m_owner == 0) g_active_task_id = task->m_ID; else m_active_id = task->m_ID;
 		m_flags.set(eChanged, TRUE);
 		task->m_read = true;
 	}

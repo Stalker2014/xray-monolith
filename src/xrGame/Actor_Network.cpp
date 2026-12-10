@@ -702,7 +702,7 @@ BOOL CActor::net_Spawn(CSE_Abstract* DC)
 		Level().MapManager().AddMapLocation("actor_location", ID());
 		Level().MapManager().AddMapLocation("actor_location_p", ID());
 
-		m_statistic_manager = xr_new<CActorStatisticMgr>();
+		m_statistic_manager = xr_new<CActorStatisticMgr>(ID()); // mp: keyed by this actor (the ghost is id 0, an avatar its own entity)
 	}
 
 

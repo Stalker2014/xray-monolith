@@ -68,6 +68,7 @@
 #include "cover_manager.h"
 #include "cover_point.h"
 #include "ActorCondition.h"
+#include "mp_player.h"
 
 using namespace luabind;
 
@@ -1112,22 +1113,26 @@ void set_music_volume(float v) {
 
 #include "actor_statistic_mgr.h"
 
+// mp: statistics belong to the script context player (mp_player.with / level.mp_set_ctx), the ghost actor by default
 void add_actor_points(LPCSTR sect, LPCSTR detail_key, int cnt, int pts)
 {
-	if (!g_actor) return; // mp: no actor in a headless worker
-	return Actor()->StatisticMgr().AddPoints(sect, detail_key, cnt, pts);
+	CActor* a = mp_ctx_actor(); // null: no actor in a headless worker
+	if (!a) return;
+	return a->StatisticMgr().AddPoints(sect, detail_key, cnt, pts);
 }
 
 void add_actor_points_str(LPCSTR sect, LPCSTR detail_key, LPCSTR str_value)
 {
-	if (!g_actor) return; // mp: no actor in a headless worker
-	return Actor()->StatisticMgr().AddPoints(sect, detail_key, str_value);
+	CActor* a = mp_ctx_actor();
+	if (!a) return;
+	return a->StatisticMgr().AddPoints(sect, detail_key, str_value);
 }
 
 int get_actor_points(LPCSTR sect)
 {
-	if (!g_actor) return 0; // mp: no actor in a headless worker
-	return Actor()->StatisticMgr().GetSectionPoints(sect);
+	CActor* a = mp_ctx_actor();
+	if (!a) return 0;
+	return a->StatisticMgr().GetSectionPoints(sect);
 }
 
 
@@ -1355,6 +1360,17 @@ CUISequencer* g_tutorial2 = NULL;
 
 // mp: headless worker helpers exposed to Lua
 bool mp_is_headless() { return g_mp_headless; }
+
+// mp: per-player API (mp_player.h). level.mp_player_count()/mp_player_at(i) (0-based) -> entity ids of the avatars, level.mp_is_player(id), level.mp_player_of(id)
+// -> avatar id owning entity `id` (or itself) / 65535, level.mp_ctx()/mp_set_ctx(id): script context player (65535 = none).
+// ponytail: no table return (a luabind::object result came back empty when called from console run_string); Lua loops over count/at
+u32 mp_player_count_lua() { xr_vector<u16> ids; mp_player_ids(ids); return (u32)ids.size(); }
+u16 mp_player_at_lua(u32 i) { xr_vector<u16> ids; mp_player_ids(ids); return i < ids.size() ? ids[i] : MP_NO_PLAYER; }
+bool mp_is_player_lua(u16 id) { return mp_is_avatar(id); }
+u16 mp_player_of_lua(u16 id) { return mp_player_of(id); }
+u16 mp_ctx_lua() { return mp_ctx_player(); }
+void mp_set_ctx_lua(u16 id) { mp_set_ctx_player(id); }
+bool mp_story_campaign_lua() { return mp_story_campaign(); }
 
 // mp: anchors for the A-Life online/offline switch; table of vectors, empty/nil clears
 void mp_set_anchors(::luabind::object const& tbl)
@@ -3136,6 +3152,13 @@ void CLevel::script_register(lua_State* L)
 			def("enable_input", enable_input),
 			def("is_input_captured", is_input_captured),
 			def("mp_is_headless", &mp_is_headless),
+			def("mp_player_count", &mp_player_count_lua),
+			def("mp_player_at", &mp_player_at_lua),
+			def("mp_is_player", &mp_is_player_lua),
+			def("mp_player_of", &mp_player_of_lua),
+			def("mp_ctx", &mp_ctx_lua),
+			def("mp_set_ctx", &mp_set_ctx_lua),
+			def("mp_story_campaign", &mp_story_campaign_lua),
 			def("mp_set_anchors", &mp_set_anchors),
 			def("spawn_phantom", spawn_phantom),
 

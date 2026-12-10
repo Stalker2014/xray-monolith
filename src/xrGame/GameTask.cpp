@@ -8,6 +8,7 @@
 
 #include "level.h"
 #include "actor.h"
+#include "mp_player.h"
 #include "script_engine.h"
 #include "script_callback_ex.h"
 #include "script_game_object.h"
@@ -136,7 +137,7 @@ void CGameTask::ChangeMapLocation(LPCSTR new_map_location, u16 new_map_object_id
 
 void CGameTask::ChangeStateCallback()
 {
-	Actor()->callback(GameObject::eTaskStateChange)(this, GetTaskState());
+	if (CActor* a = mp_actor_of(m_owner)) a->callback(GameObject::eTaskStateChange)(this, GetTaskState());
 }
 
 ETaskState CGameTask::UpdateState()
@@ -175,7 +176,8 @@ bool CGameTask::CheckInfo(const xr_vector<shared_str>& v) const
 	xr_vector<shared_str>::const_iterator it = v.begin();
 	for (; it != v.end(); ++it)
 	{
-		res = Actor()->HasInfo(*it);
+		CActor* a = mp_actor_of(m_owner);
+		res = a && a->HasInfo(*it);
 		if (!res) break;
 	}
 	return res;
@@ -206,7 +208,7 @@ void CGameTask::SendInfo(const xr_vector<shared_str>& v)
 {
 	xr_vector<shared_str>::const_iterator it = v.begin();
 	for (; it != v.end(); ++it)
-		Actor()->TransferInfo((*it), true);
+		if (CActor* a = mp_actor_of(m_owner)) a->TransferInfo((*it), true);
 }
 
 void CGameTask::save_task(IWriter& stream)

@@ -30,6 +30,7 @@ class CPHCommander;
 class CLevelDebug;
 class CLevelSoundManager;
 class CGameTaskManager;
+class CMapLocation;
 class CZoneList;
 class message_filter;
 class demoplay_control;
@@ -350,6 +351,13 @@ protected:
 public:
 	CMapManager& MapManager() const { return *m_map_manager; }
 	CGameTaskManager& GameTaskManager() const { return *m_game_task_manager; }
+	// mp: one task manager per player (entity id); 0 / 0xffff = the default one above (ghost actor, single player)
+	xr_map<u16, CGameTaskManager*> m_owner_task_mgrs;
+	CGameTaskManager& GameTaskManagerFor(u16 owner);
+	void GameTaskManagersUpdate();
+	void GameTaskManagersReset();
+	void GameTaskManagersRelcase(CMapLocation* ml);
+	void RekeyPlayer(u16 old_id, u16 new_id); // mp: avatar respawn (new entity id): task manager and map-spot ownership follow the player
 	void OnAlifeSimulatorLoaded();
 	void OnAlifeSimulatorUnLoaded();
 

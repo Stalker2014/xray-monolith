@@ -1,4 +1,5 @@
 #include "pch_script.h"
+#include "mp_player.h"
 #include "../xrCore/mp_systime.h"
 #include "../xrEngine/xr_ioconsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
@@ -763,7 +764,7 @@ void mp_avatar_remove(u32 pid)
 
 class CCC_MpPlayer : public IConsole_Command
 {
-	int m_mode; // 0 add, 1 move, 2 remove, 3 status
+	int m_mode; // 0 add, 1 move, 2 remove, 3 status, 4 respawn (test: remove + add + state migration, what the replicator does after a death)
 public:
 	CCC_MpPlayer(LPCSTR N, int mode) : IConsole_Command(N), m_mode(mode) { bEmptyArgsHandled = (mode == 3); }
 	virtual void Execute(LPCSTR args)
@@ -772,7 +773,22 @@ public:
 		if (m_mode == 3) { mp_avatar_status(); return; }
 		u32 pid = 0; Fvector v = {0, 0, 0};
 		int n = sscanf(args, "%u %f %f %f", &pid, &v.x, &v.y, &v.z);
-		if (n < (m_mode == 2 ? 1 : 4)) { Log("!usage: <id> x y z"); return; }
+		if (n < ((m_mode == 2 || m_mode == 4) ? 1 : 4)) { Log("!usage: <id> x y z"); return; }
+		if (m_mode == 4)
+		{
+			CALifeSimulator* sim = const_cast<CALifeSimulator*>(ai().get_alife());
+			auto it = sim->m_avatars.find(pid);
+			if (it == sim->m_avatars.end()) { Log("!mp player: unknown id"); return; }
+			const u16 old_eid = (u16)it->second.id;
+			Fvector p = it->second.pos;
+			mp_avatar_remove(pid);
+			Fvector np;
+			if (!mp_avatar_add(pid, p, &np, u32(-1))) { Log("!mp player: respawn failed"); return; }
+			const u16 new_eid = (u16)sim->m_avatars[pid].id;
+			mp_player_migrate(old_eid, new_eid);
+			Msg("[mp] player_respawn id=%u entity %u -> %u", pid, (u32)old_eid, (u32)new_eid);
+			return;
+		}
 		if (m_mode == 0) { if (!mp_avatar_add(pid, v, nullptr, u32(-1))) Log("!mp player: id exists or spawn failed"); }
 		else if (m_mode == 1) { if (mp_avatar_move(pid, v, &v)) Msg("[mp] player_move id=%u pos=%.1f,%.1f,%.1f", pid, v.x, v.y, v.z); else Log("!mp player: unknown id"); }
 		else mp_avatar_remove(pid);
@@ -3009,6 +3025,7 @@ void CCC_RegisterCommands()
 	CMD1(CCC_MpCam, "mp_cam");
 	CMD1(CCC_MpAnimLog, "mp_animlog");
 	CMD4(CCC_Integer, "mp_follow", &g_mp_follow, 0, 65535);
+	{ extern int g_mp_story_campaign; CMD4(CCC_Integer, "mp_story_campaign", &g_mp_story_campaign, 0, 1); } // story campaign switch, default OFF (mp_player.h)
 #if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	{ extern int g_mp_sched_avatar; CMD4(CCC_Integer, "mp_sched_avatar", &g_mp_sched_avatar, 0, 1); }
 	{ extern int g_mp_spawn_budget; CMD4(CCC_Integer, "mp_spawn_budget", &g_mp_spawn_budget, 1, 100000); }
@@ -3021,6 +3038,7 @@ void CCC_RegisterCommands()
 	CMD2(CCC_MpPlayer, "mp_player_move", 1);
 	CMD2(CCC_MpPlayer, "mp_player_remove", 2);
 	CMD2(CCC_MpPlayer, "mp_player_status", 3);
+	CMD2(CCC_MpPlayer, "mp_player_respawn", 4);
 #endif
 
 #if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md

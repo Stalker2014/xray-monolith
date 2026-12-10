@@ -13,33 +13,39 @@
 #include "script_callback_ex.h"
 #include "ai_space.h"
 #include "script_engine.h"
+#include "mp_player.h"
+
+// mp: spots have an owner player; lookups are filtered by the script context player (no context or a shared spot matches all)
+static inline bool mp_owner_visible(u16 key_owner, u16 ctx) { return key_owner == 0xffff || ctx == 0xffff || key_owner == ctx; }
 
 struct FindLocationBySpotID
 {
 	shared_str spot_id;
 	u16 object_id;
+	u16 ctx;
 
-	FindLocationBySpotID(const shared_str& s, u16 id): spot_id(s), object_id(id)
+	FindLocationBySpotID(const shared_str& s, u16 id): spot_id(s), object_id(id), ctx(mp_ctx_player())
 	{
 	}
 
 	bool operator ()(const SLocationKey& key)
 	{
-		return (spot_id == key.spot_type) && (object_id == key.object_id);
+		return (spot_id == key.spot_type) && (object_id == key.object_id) && mp_owner_visible(key.owner, ctx);
 	}
 };
 
 struct FindLocationByID
 {
 	u16 object_id;
+	u16 ctx;
 
-	FindLocationByID(u16 id): object_id(id)
+	FindLocationByID(u16 id): object_id(id), ctx(mp_ctx_player())
 	{
 	}
 
 	bool operator ()(const SLocationKey& key)
 	{
-		return (object_id == key.object_id);
+		return (object_id == key.object_id) && mp_owner_visible(key.owner, ctx);
 	}
 };
 
@@ -127,6 +133,7 @@ CMapLocation* CMapManager::AddMapLocation(const shared_str& spot_type, u16 id)
 	CMapLocation* l = xr_new<CMapLocation>(spot_type.c_str(), id);
 	Locations().push_back(SLocationKey(spot_type, id));
 	Locations().back().location = l;
+	Locations().back().owner = mp_ctx_player(); // mp: the player on whose behalf the script runs (0xffff = shared)
 	if (IsGameTypeSingle() && g_actor)
 	{
 		Actor()->callback(GameObject::eMapLocationAdded)(spot_type.c_str(), id);
@@ -180,7 +187,7 @@ void CMapManager::RemoveMapLocation(const shared_str& spot_type, u16 id)
 	if (it != Locations().end())
 	{
 		if (IsGameTypeSingle())
-			Level().GameTaskManager().MapLocationRelcase((*it).location);
+			Level().GameTaskManagersRelcase((*it).location);
 
 		QueueRemovedNotify((*it).spot_type, (*it).object_id);
 		Destroy((*it).location);
@@ -194,7 +201,7 @@ void CMapManager::RemoveAllMapLocationsById(u16 id)
 	for (Locations_it it = Locations().begin(); it != Locations().end(); ) {
 		if (it->object_id == id) {
 			if (IsGameTypeSingle())
-				Level().GameTaskManager().MapLocationRelcase((*it).location);
+				Level().GameTaskManagersRelcase((*it).location);
 			QueueRemovedNotify((*it).spot_type, (*it).object_id);
 			Destroy((*it).location);
 			it = Locations().erase(it);
@@ -211,7 +218,7 @@ void CMapManager::RemoveMapLocationByObjectID(u16 id) //call on destroy object
 	while (it != Locations().end())
 	{
 		if (IsGameTypeSingle())
-			Level().GameTaskManager().MapLocationRelcase((*it).location);
+			Level().GameTaskManagersRelcase((*it).location);
 
 		QueueRemovedNotify((*it).spot_type, (*it).object_id);
 		Destroy((*it).location);
@@ -229,7 +236,7 @@ void CMapManager::RemoveMapLocation(CMapLocation* ml)
 	if (it != Locations().end())
 	{
 		if (IsGameTypeSingle())
-			Level().GameTaskManager().MapLocationRelcase((*it).location);
+			Level().GameTaskManagersRelcase((*it).location);
 
 		QueueRemovedNotify((*it).spot_type, (*it).object_id);
 		Destroy((*it).location);
@@ -311,7 +318,7 @@ void CMapManager::Update()
 	while ((!Locations().empty()) && (!Locations().back().actual))
 	{
 		if (IsGameTypeSingle())
-			Level().GameTaskManager().MapLocationRelcase(Locations().back().location);
+			Level().GameTaskManagersRelcase(Locations().back().location);
 
 		QueueRemovedNotify(Locations().back().spot_type, Locations().back().object_id);
 		Destroy(Locations().back().location);
