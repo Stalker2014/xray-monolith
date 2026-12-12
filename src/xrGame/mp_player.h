@@ -24,6 +24,8 @@ CActor* mp_actor_near(const CObject* o); // online avatar actor nearest to `o` (
 extern const char* (*g_mp_inv_event_hook)(u16 avatar, const char* ev, u16 dest, u16 item, u16 extra, const char* sarg); // ev: take drop sell buy slot belt ruck eat activate_slot upgrade hit money destroy
 // mp_trade: atomic swap of items (and money A->B) between two avatars: validated as a whole first, then performed. "ok" or the reason.
 extern const char* (*g_mp_trade_hook)(u16 a, u16 b, const char* items_a, const char* items_b, int money_a_to_b);
+// trade of an avatar with a living npc / trader at the stock prices; "ok" or the reason (lists are comma separated ids)
+extern const char* (*g_mp_npc_trade_hook)(u16 avatar, u16 npc, const char* sell, const char* buy);
 extern int (*g_mp_val_count_hook)(int category, int what); // validation counters (category 0..3 = move,hit,packet,perm; what 0 violations, 1 kicks, 2 bans)       // story campaign switch (default OFF): cvar mp_story_campaign / -mp_story
 
 struct mp_ctx_scope             // RAII: run engine code on behalf of a player
