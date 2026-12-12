@@ -17,6 +17,9 @@
 #include "psy_dog_state_manager.h"
 #include "../../../alife_object_registry.h"
 #include "../../../../xrServerEntities/xrserver_objects_alife_monsters.h"
+#include "../../../mp_player.h"
+// phase 3.3: abilities act on the avatar nearest to this monster (the ghost when no avatar is online), not always on the ghost actor
+#define Actor() mp_actor_near(this)
 
 CPsyDog::CPsyDog()
 {

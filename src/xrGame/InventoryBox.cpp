@@ -1,4 +1,5 @@
 #include "pch_script.h"
+#include "mp_player.h"
 #include "InventoryBox.h"
 #include "level.h"
 #include "actor.h"
@@ -74,7 +75,8 @@ void CInventoryBox::OnEvent(NET_Packet& P, u16 type)
 			if (m_in_use)
 			{
 				CGameObject* GO = smart_cast<CGameObject*>(itm);
-				Actor()->callback(GameObject::eInvBoxItemTake)(this->lua_game_object(), GO->lua_game_object());
+				if (CActor* mp_a = mp_actor_near(this)) // phase 3.3: the avatar next to the box (the ghost when none)
+					mp_a->callback(GameObject::eInvBoxItemTake)(this->lua_game_object(), GO->lua_game_object());
 			}
 		}
 		break;

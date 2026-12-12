@@ -4,6 +4,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "pch_script.h"
+#include "mp_player.h"
 #include "inventory.h"
 #include "actor.h"
 #include "../xrEngine/CameraBase.h"
@@ -1149,6 +1150,9 @@ bool CInventory::Eat(PIItem pIItem)
 				return false;
 		}
 	*/
+	if (CActor* mp_av = smart_cast<CActor*>(m_pOwner)) // phase 3.3: an avatar's use fires the same script callback as the ghost's (forwarded by mp_avatar.script)
+		if (mp_av != Actor() && mp_is_avatar(mp_av->ID()) && IsGameTypeSingle())
+			mp_av->callback(GameObject::eUseObject)((smart_cast<CGameObject*>(pIItem))->lua_game_object());
 	if (Actor() && Actor()->m_inventory == this) // mp: no local actor on a mirror
 	{
 		if (IsGameTypeSingle())

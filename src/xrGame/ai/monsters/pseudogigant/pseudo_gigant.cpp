@@ -20,6 +20,9 @@
 #include "script_hit.h"
 #include "pch_script.h"
 #include "../../script_game_object.h"
+#include "../../../mp_player.h"
+// phase 3.3: abilities act on the avatar nearest to this monster (the ghost when no avatar is online), not always on the ghost actor
+#define Actor() mp_actor_near(this)
 
 // demonized: Flag for damaging NPCs and other objects by the stomp attack
 BOOL pseudogiantCanDamageObjects = 1;

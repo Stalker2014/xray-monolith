@@ -120,7 +120,9 @@ void CTrade::TransferItem(CInventoryItem* pItem, bool bBuying, bool bFree)
 	if ((pPartner.type == TT_ACTOR) || (pThis.type == TT_ACTOR))
 	{
 		bool bDir = (pThis.type != TT_ACTOR) && bBuying;
-		Actor()->callback(GameObject::eTradeSellBuyItem)(pItem->object().lua_game_object(), bDir, dwTransferMoney);
+		CActor* mp_a = smart_cast<CActor*>(pThis.type == TT_ACTOR ? pThis.base : pPartner.base); // phase 3.3: the trading avatar, not the ghost
+		if (!mp_a) mp_a = Actor();
+		mp_a->callback(GameObject::eTradeSellBuyItem)(pItem->object().lua_game_object(), bDir, dwTransferMoney);
 	}
 }
 

@@ -590,6 +590,15 @@ public:
 #endif
 
 
+#if !MP_CLIENT_BUILD
+void mp_val_print_stats(); // mp_inventory_sv.cpp
+class CCC_MpValStats : public IConsole_Command
+{
+public:
+	CCC_MpValStats(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = true; }
+	virtual void Execute(LPCSTR) { mp_val_print_stats(); }
+};
+#endif
 // mp: replicator radius (worker) and mp_connect <ip[:port]> (mirror client)
 extern float g_mp_rep_radius, g_mp_avatar_radius, g_mp_item_radius;
 extern float g_mp_respawn_s, g_mp_fire_origin_slack, g_mp_fire_range_cap;
@@ -3039,6 +3048,21 @@ void CCC_RegisterCommands()
 	CMD2(CCC_MpPlayer, "mp_player_remove", 2);
 	CMD2(CCC_MpPlayer, "mp_player_status", 3);
 	CMD2(CCC_MpPlayer, "mp_player_respawn", 4);
+	{ // phase 3.3 / 3.4: validation categories (0 off, 1 kick, 2 ban), strike limits, inventory ranges (mp_validation.h)
+		extern int g_mp_val_mode[4], g_mp_val_strikes, g_mp_val_window, g_mp_val_ban_s;
+		extern float g_mp_pickup_range, g_mp_trade_range, g_mp_weight_factor;
+		CMD4(CCC_Integer, "mp_val_move", &g_mp_val_mode[0], 0, 2);
+		CMD4(CCC_Integer, "mp_val_hit", &g_mp_val_mode[1], 0, 2);
+		CMD4(CCC_Integer, "mp_val_packet", &g_mp_val_mode[2], 0, 2);
+		CMD4(CCC_Integer, "mp_val_perm", &g_mp_val_mode[3], 0, 2);
+		CMD4(CCC_Integer, "mp_val_strikes", &g_mp_val_strikes, 1, 1000);
+		CMD4(CCC_Integer, "mp_val_window", &g_mp_val_window, 1, 3600);
+		CMD4(CCC_Integer, "mp_val_ban_s", &g_mp_val_ban_s, 1, 86400 * 30);
+		CMD4(CCC_Float, "mp_pickup_range", &g_mp_pickup_range, 0.5f, 50.f);
+		CMD4(CCC_Float, "mp_trade_range", &g_mp_trade_range, 0.5f, 50.f);
+		CMD4(CCC_Float, "mp_weight_factor", &g_mp_weight_factor, 0.001f, 100.f);
+		CMD1(CCC_MpValStats, "mp_val_stats");
+	}
 #endif
 
 #if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md

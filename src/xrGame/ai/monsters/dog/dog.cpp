@@ -15,6 +15,9 @@
 #include "../../../ai_space.h"
 #include "../../../ai_object_location.h"
 #include "../../../actor.h"
+#include "../../../mp_player.h"
+// phase 3.3: abilities act on the avatar nearest to this monster (the ghost when no avatar is online), not always on the ghost actor
+#define Actor() mp_actor_near(this)
 
 #ifdef _DEBUG
 #	include <dinput.h>

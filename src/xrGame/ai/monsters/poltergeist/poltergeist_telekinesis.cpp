@@ -5,6 +5,9 @@
 #include "../../../actor.h"
 #include "../../../../xrPhysics/icolisiondamageinfo.h"
 #include "inventory_item.h"
+#include "../../../mp_player.h"
+// phase 3.3: abilities act on the avatar nearest to this monster (the ghost when no avatar is online), not always on the ghost actor
+#define Actor() mp_actor_near(m_object)
 
 CPolterTele::CPolterTele(CPoltergeist* polter) : inherited(polter), m_pmt_object_collision_damage(0.5f)
 {

@@ -21,6 +21,7 @@
 #include "Hit.h"
 #include "ai/stalker/ai_stalker.h"
 #include "inventory.h"
+#include "mp_validation.h"
 #include "ai/monsters/basemonster/base_monster.h"
 #include "ai/monsters/control_animation_base.h"
 #include "stalker_movement_manager_smart_cover.h"
@@ -391,7 +392,13 @@ void xrServer::mp_ProcessFire(xrClientData* X, const xrClientData::mp_fire_t& f,
 {
 	float dmg, rpm, range;
 	s_cs.fired++;
-	if (X->mp_dead_av || !mp_weapon(f.sect, dmg, rpm, range)) { s_cs.bad++; Msg("! [mp] client 0x%08x fire rejected: %s", X->ID.value(), X->mp_dead_av ? "dead" : "unknown weapon section"); return; }
+	if (X->mp_dead_av || !mp_weapon(f.sect, dmg, rpm, range))
+	{
+		s_cs.bad++;
+		Msg("! [mp] client 0x%08x fire rejected: %s", X->ID.value(), X->mp_dead_av ? "dead" : "unknown weapon section");
+		if (!X->mp_dead_av) mp_val_violation(X, VC_HIT, "unknown weapon section"); // a shot while dead is a race with the death message, not a strike
+		return;
+	}
 	Fvector d = f.d;
 	const float len = d.magnitude();
 	if (!(f.o.x == f.o.x && f.o.y == f.o.y && f.o.z == f.o.z && len == len) || fabsf(f.o.x) > 1e6f || fabsf(f.o.z) > 1e6f || fabsf(len - 1.f) > 0.1f ||
@@ -399,6 +406,7 @@ void xrServer::mp_ProcessFire(xrClientData* X, const xrClientData::mp_fire_t& f,
 	{
 		s_cs.bad++;
 		Msg("! [mp] client 0x%08x fire rejected: origin/direction invalid (|d|=%.2f, %.1f m from avatar)", X->ID.value(), len, f.o.distance_to(X->mp_pos));
+		mp_val_violation(X, VC_HIT, "fire origin/direction invalid");
 		return;
 	}
 	d.mul(1.f / len);
@@ -517,6 +525,7 @@ static float mp_sched_scale(const Fvector& p)
 
 void xrServer::mp_UpdateAvatars()
 {
+	mp_val_tick(this); // penalties (kick/ban) of earlier violations, before the client list is built
 	int s_respawned_tick = 0;
 	g_mp_sched_scale = &mp_sched_scale;
 	xr_vector<xrClientData*> cls;
@@ -592,6 +601,7 @@ void xrServer::mp_UpdateAvatars()
 			}
 			continue;
 		}
+		mp_val_drain(this, X); // queued inventory events of this client (validated, then run as the server client)
 		xr_vector<xrClientData::mp_fire_t> shots;
 		{
 			xrCriticalSection::raii g(&X->mp_fire_cs);
@@ -633,12 +643,14 @@ void xrServer::mp_UpdateAvatars()
 		if (!(dist == dist) || dist > g_mp_teleport_limit)
 		{
 			Msg("! [mp] client 0x%08x move rejected: %.1f m from avatar (limit %.0f)", X->ID.value(), dist, g_mp_teleport_limit);
+			mp_val_violation(X, VC_MOVE, "teleport: move request beyond the limit");
 			continue;
 		}
 		const float budget = g_mp_max_speed * dt;
 		if (dist > budget)
 		{
 			Msg("[mp] client 0x%08x move clamped: asked %.1f m, allowed %.1f m (dt %.2f s)", X->ID.value(), dist, budget, dt);
+			if (dist > _max(3.f, 4.f * budget)) mp_val_violation(X, VC_MOVE, "speed: move request far beyond the allowed step"); // honest 6 m/s bots ask for 1.8 m at most (3 steps per tick); a tick stall is a rare single strike
 			d.mul(budget / dist);
 		}
 		Fvector np = {X->mp_pos.x + d.x, X->mp_pos.y, X->mp_pos.z + d.z};

@@ -13,6 +13,9 @@
 #include "../../../level_debug.h"
 #include "../../../ActorCondition.h"
 #include "../../../HudManager.h"
+#include "../../../mp_player.h"
+// phase 3.3: abilities act on the avatar nearest to this monster (the ghost when no avatar is online), not always on the ghost actor
+#define Actor() mp_actor_near(m_object)
 
 void CControllerPsyHit::load(LPCSTR section)
 {
@@ -171,7 +174,7 @@ namespace detail
 		                            l_rq,
 		                            object);
 
-		return l_rq.O == Actor() || (l_rq.range >= dist - 0.1f);
+		return (l_rq.O && smart_cast<CActor*>(l_rq.O)) || (l_rq.range >= dist - 0.1f); // phase 3.3: any actor (avatar or ghost)
 	}
 } // namespace detail
 

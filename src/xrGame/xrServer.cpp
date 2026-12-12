@@ -4,6 +4,7 @@
 
 #include "pch_script.h"
 #include "xrServer.h"
+#include "mp_validation.h"
 #include "../xrCore/mp_systime.h"
 #include "xrMessages.h"
 #include "xrServer_Objects_ALife_All.h"
@@ -518,6 +519,7 @@ u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadc
 	VERIFY(verify_entities());
 #endif
 	xrClientData* CL = ID_to_client(sender);
+	if (CL && CL->mp_remote && !mp_val_gate(this, CL, type)) return 0; // phase 3.4: message types a remote client must not send
 
 	switch (type)
 	{
@@ -542,6 +544,7 @@ u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadc
 			f.sect[n] = 0;
 			xrCriticalSection::raii g(&CL->mp_fire_cs);
 			if (CL->mp_fire_q.size() < 8) CL->mp_fire_q.push_back(f); // cap: a flood costs memory only up to this
+				else mp_val_violation(CL, VC_HIT, "fire flood (queue full)");
 		}
 		break;
 	case M_UPDATE:
@@ -563,6 +566,7 @@ u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadc
 		break;
 	case M_EVENT:
 		{
+			if (CL && CL->mp_remote) { mp_val_queue_event(CL, P); break; } // phase 3.3: validated on the main thread (mp_val_drain), then run as the server client
 			Process_event(P, sender);
 #ifdef DEBUG
 			VERIFY(verify_entities());

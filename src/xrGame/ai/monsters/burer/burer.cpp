@@ -26,6 +26,9 @@
 #include "../control_direction_base.h"
 #include "../../script_game_object.h"
 #include "pch_script.h"
+#include "../../../mp_player.h"
+// phase 3.3: abilities act on the avatar nearest to this monster (the ghost when no avatar is online), not always on the ghost actor
+#define Actor() mp_actor_near(this)
 
 bool CBurer::can_scan = true;
 
@@ -549,7 +552,7 @@ bool actor_is_reloading_weapon()
 		return false;
 	}
 
-	CWeapon* const active_weapon = smart_cast<CWeapon*>(Actor()->inventory().ActiveItem());
+	CWeapon* const active_weapon = smart_cast<CWeapon*>(g_actor->inventory().ActiveItem());
 	if (active_weapon && active_weapon->GetState() == CWeapon::eReload)
 	{
 		return true;

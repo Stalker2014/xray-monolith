@@ -137,11 +137,13 @@ void CGameTask::ChangeMapLocation(LPCSTR new_map_location, u16 new_map_object_id
 
 void CGameTask::ChangeStateCallback()
 {
+	mp_ctx_scope ctx(m_owner); // the callback scripts run for the task's owner
 	if (CActor* a = mp_actor_of(m_owner)) a->callback(GameObject::eTaskStateChange)(this, GetTaskState());
 }
 
 ETaskState CGameTask::UpdateState()
 {
+	mp_ctx_scope ctx(m_owner); // complete/fail functors of the task scripts run for the task's owner (get_player() = owner)
 	if ((m_ReceiveTime != m_TimeToComplete))
 	{
 		if (Level().GetGameTime() > m_TimeToComplete)
@@ -197,6 +199,7 @@ bool CGameTask::CheckFunctions(const task_state_functors& v) const
 
 void CGameTask::CallAllFuncs(const task_state_functors& v)
 {
+	mp_ctx_scope ctx(m_owner);
 	task_state_functors::const_iterator it = v.begin();
 	for (; it != v.end(); ++it)
 	{
