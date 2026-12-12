@@ -56,6 +56,7 @@ bool mp_story_campaign() { return g_mp_story_campaign != 0 || strstr(Core.Params
 const char* (*g_mp_inv_event_hook)(u16, const char*, u16, u16, u16, const char*) = nullptr;
 const char* (*g_mp_trade_hook)(u16, u16, const char*, const char*, int) = nullptr;
 int (*g_mp_val_count_hook)(int, int) = nullptr;
+const char* (*g_mp_npc_trade_hook)(u16, u16, const char*, const char*) = nullptr;
 
 CActor* mp_actor_near(const CObject* o)
 {

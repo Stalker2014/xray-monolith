@@ -3059,7 +3059,7 @@ void CCC_RegisterCommands()
 		CMD4(CCC_Integer, "mp_val_window", &g_mp_val_window, 1, 3600);
 		CMD4(CCC_Integer, "mp_val_ban_s", &g_mp_val_ban_s, 1, 86400 * 30);
 		CMD4(CCC_Float, "mp_pickup_range", &g_mp_pickup_range, 0.5f, 50.f);
-		CMD4(CCC_Float, "mp_trade_range", &g_mp_trade_range, 0.5f, 50.f);
+		CMD4(CCC_Float, "mp_trade_range", &g_mp_trade_range, 0.5f, 10000.f);
 		CMD4(CCC_Float, "mp_weight_factor", &g_mp_weight_factor, 0.001f, 100.f);
 		CMD1(CCC_MpValStats, "mp_val_stats");
 	}

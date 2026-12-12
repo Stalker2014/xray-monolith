@@ -564,9 +564,12 @@ u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadc
 #endif
 		}
 		break;
+	case M_MP_TRADE:
+		if (CL && CL->mp_remote) mp_val_queue_event(CL, M_MP_TRADE, P);
+		break;
 	case M_EVENT:
 		{
-			if (CL && CL->mp_remote) { mp_val_queue_event(CL, P); break; } // phase 3.3: validated on the main thread (mp_val_drain), then run as the server client
+			if (CL && CL->mp_remote) { mp_val_queue_event(CL, M_EVENT, P); break; } // phase 3.3: validated on the main thread (mp_val_drain), then run as the server client
 			Process_event(P, sender);
 #ifdef DEBUG
 			VERIFY(verify_entities());

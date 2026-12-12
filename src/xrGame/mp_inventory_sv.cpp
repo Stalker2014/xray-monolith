@@ -21,6 +21,11 @@
 #include "xrServer_Objects_ALife.h"
 #include "xrServer_Objects_ALife_Items.h"
 #include "xrServer_Objects_ALife_Monsters.h"
+#include "trade.h"
+#include "relation_registry.h"
+#include "script_callback_ex.h"
+#include "script_game_object.h"
+#include "game_object_space.h"
 #include <map>
 
 int g_mp_val_mode[VC_N] = {1, 1, 1, 1}; // default: kick (after the strikes below). 0 off, 1 kick, 2 ban
@@ -33,6 +38,7 @@ float g_mp_weight_factor = 3.f;
 
 static const char* hook_event(u16 av, const char* name, u16 dest, u16 item, u16 extra, const char* sarg);
 static const char* hook_trade(u16 a, u16 b, const char* sa, const char* sb, int money);
+static const char* hook_npc_trade(u16 av, u16 npc, const char* sell, const char* buy);
 static int hook_count(int cat, int what);
 static const char* const s_cat_name[VC_N] = {"move", "hit", "packet", "perm"};
 
@@ -42,7 +48,7 @@ struct VS // per client
 {
 	u32 strikes[VC_N] = {}, t0[VC_N] = {}, total[VC_N] = {};
 	int action = 0, action_cat = 0; // pending penalty: 1 kick, 2 ban; category that triggered it
-	xr_vector<xr_vector<u8>> q; // queued M_EVENT bodies (after the message type), main thread drains
+	xr_vector<std::pair<u16, xr_vector<u8>>> q; // queued M_EVENT / M_MP_TRADE bodies (type, bytes after it), main thread drains
 };
 xrCriticalSection s_cs;
 std::map<u32, VS> s_vs;
@@ -62,7 +68,7 @@ void mp_val_load_ini()
 	static bool done = false;
 	if (done) return;
 	done = true;
-	g_mp_inv_event_hook = hook_event; g_mp_trade_hook = hook_trade; g_mp_val_count_hook = hook_count; // the Lua entry points exist from the first tick
+	g_mp_inv_event_hook = hook_event; g_mp_trade_hook = hook_trade; g_mp_val_count_hook = hook_count; g_mp_npc_trade_hook = hook_npc_trade; // the Lua entry points exist from the first tick
 	string_path fn;
 	if (!FS.exist(fn, "$game_config$", "axr_options.ltx")) return;
 	CInifile ini(fn, TRUE, TRUE, FALSE);
@@ -105,16 +111,16 @@ bool mp_val_gate(xrServer*, xrClientData* CL, u16 type)
 	return true;
 }
 
-void mp_val_queue_event(xrClientData* CL, NET_Packet& P)
+void mp_val_queue_event(xrClientData* CL, u16 type, NET_Packet& P)
 {
 	const u32 n = P.r_elapsed();
-	if (n < 8 || n > 256) { mp_val_violation(CL, VC_PACKET, "event of bad size"); return; }
+	if (n < (type == M_EVENT ? 8u : 3u) || n > 256) { mp_val_violation(CL, VC_PACKET, "event of bad size"); return; }
 	xrCriticalSection::raii g(&s_cs);
 	VS& v = s_vs[CL->ID.value()];
 	if (v.q.size() >= 32) { ++s_cnt[VC_PACKET][0]; return; } // flood: drop (a strike would let a spoofed-address flood kick an honest client)
 	xr_vector<u8> b(n);
 	P.r(b.data(), n);
-	v.q.push_back(std::move(b));
+	v.q.push_back({type, std::move(b)});
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -163,6 +169,8 @@ static const char* check_event(xrServer* S, u16 av, u16 ev, u16 dest, NET_Packet
 	case GE_OWNERSHIP_TAKE:
 	case GE_TRADE_BUY:
 		{
+			// an item released from a box this same tick still hangs under it on the level side: measure to what holds it
+			auto item_pos = [](CInventoryItem* i) -> Fvector { CObject* o = &i->object(); return o->H_Parent() ? o->H_Parent()->Position() : o->Position(); };
 			if (P.r_elapsed() < 2) return "short packet";
 			const u16 item = P.r_u16();
 			CSE_Abstract* ie = S->game->get_entity_from_eid(item);
@@ -180,10 +188,10 @@ static const char* check_event(xrServer* S, u16 av, u16 ev, u16 dest, NET_Packet
 			{
 				if (const char* r = check_container(S, av, A, dest, false)) return r; // putting an item into a container
 				if (!(smart_cast<CSE_ALifeInventoryBox*>(S->game->get_entity_from_eid(dest)))) return "can only put items into a box";
-				if (ii->object().Position().distance_to(A->Position()) > g_mp_pickup_range) return "item out of range";
+				if (item_pos(ii).distance_to(A->Position()) > g_mp_pickup_range) return "item out of range";
 				return nullptr;
 			}
-			if (ii->object().Position().distance_to(A->Position()) > g_mp_pickup_range) return "item out of range";
+			if (item_pos(ii).distance_to(A->Position()) > g_mp_pickup_range) return "item out of range";
 			if (A->inventory().TotalWeight() + ii->Weight() > A->MaxCarryWeight() * g_mp_weight_factor) return "overweight";
 			return nullptr;
 		}
@@ -273,9 +281,11 @@ static const char* run_event(xrServer* S, u16 av, xrClientData* CL, NET_Packet& 
 	return nullptr;
 }
 
+static void run_trade_msg(xrServer* S, xrClientData* CL, NET_Packet& P);
+
 void mp_val_drain(xrServer* S, xrClientData* CL)
 {
-	xr_vector<xr_vector<u8>> q;
+	xr_vector<std::pair<u16, xr_vector<u8>>> q;
 	{
 		xrCriticalSection::raii g(&s_cs);
 		auto it = s_vs.find(CL->ID.value());
@@ -286,10 +296,11 @@ void mp_val_drain(xrServer* S, xrClientData* CL)
 	{
 		if (!CL->mp_has_avatar || CL->mp_dead_av) { ++s_ev_rej; continue; }
 		NET_Packet P;
-		P.w_begin(M_EVENT);
-		P.w(b.data(), (u32)b.size());
+		P.w_begin(b.first);
+		P.w(b.second.data(), (u32)b.second.size());
 		u16 t; P.r_begin(t);
-		run_event(S, CL->mp_avatar_eid, CL, P);
+		if (t == M_EVENT) run_event(S, CL->mp_avatar_eid, CL, P);
+		else run_trade_msg(S, CL, P);
 	}
 }
 
@@ -363,7 +374,7 @@ static void send_pair(xrServer* S, u16 from, u16 to, u16 item)
 	S->Process_event(P, sv->ID);
 }
 
-static const char* hook_trade(u16 a, u16 b, const char* sa, const char* sb, int money)
+static const char* do_trade(u16 a, u16 b, xr_vector<u16> ia, xr_vector<u16> ib, int money)
 {
 	xrServer* S = Level().Server;
 	if (!S || !S->game || !S->GetServerClient()) return "no server";
@@ -372,8 +383,6 @@ static const char* hook_trade(u16 a, u16 b, const char* sa, const char* sb, int 
 	CActor* A = av_actor(a); CActor* B = av_actor(b);
 	if (!A || !B || !A->g_Alive() || !B->g_Alive()) return fail("a party is not online or dead");
 	if (A->Position().distance_to(B->Position()) > g_mp_trade_range) return fail("parties out of range");
-	xr_vector<u16> ia, ib;
-	parse_ids(sa, ia); parse_ids(sb, ib);
 	if (ia.empty() && ib.empty() && money == 0) return fail("nothing to trade");
 	float wa = 0.f, wb = 0.f; // weight leaving A / B
 	auto check_side = [&](xr_vector<u16>& ids, u16 owner, float& w, const xr_vector<u16>& other) -> const char* {
@@ -403,6 +412,164 @@ static const char* hook_trade(u16 a, u16 b, const char* sa, const char* sb, int 
 	++s_trade_ok;
 	Msg("[mp] trade %u<->%u ok: %u items out, %u items in, money %d", (u32)a, (u32)b, (u32)ia.size(), (u32)ib.size(), money);
 	return "ok";
+}
+
+static const char* hook_trade(u16 a, u16 b, const char* sa, const char* sb, int money)
+{
+	xr_vector<u16> ia, ib;
+	parse_ids(sa, ia); parse_ids(sb, ib);
+	return do_trade(a, b, ia, ib, money);
+}
+
+// trade with a living NPC / trader: the stock price (CTrade::GetItemPrice, the same numbers the trade window shows), money checked on both
+// sides, everything validated before the first item moves. `sell` = avatar -> npc, `buy` = npc -> avatar.
+static const char* do_npc_trade(u16 av, u16 npc, const xr_vector<u16>& sell, const xr_vector<u16>& buy)
+{
+	xrServer* S = Level().Server;
+	if (!S || !S->game || !S->GetServerClient()) return "no server";
+	auto fail = [&](const char* r) { ++s_trade_rej; Msg("! [mp] npc trade %u<->%u rejected: %s", (u32)av, (u32)npc, r); return r; };
+	CActor* A = mp_is_avatar(av) ? av_actor(av) : nullptr;
+	if (!A || !A->g_Alive()) return fail("avatar is not online or dead");
+	CObject* o = Level().Objects.net_Find(npc);
+	CInventoryOwner* io = smart_cast<CInventoryOwner*>(o);
+	CEntity* e = smart_cast<CEntity*>(o);
+	if (!io || !e || !e->g_Alive() || smart_cast<CActor*>(o)) return fail("not a living npc");
+	if (!io->IsTradeEnabled()) return fail("npc does not trade");
+	if (o->Position().distance_to(A->Position()) > g_mp_trade_range) return fail("npc out of range");
+	if (RELATION_REGISTRY().GetRelationType(io, static_cast<CInventoryOwner*>(A)) == ALife::eRelationTypeEnemy) return fail("npc is hostile");
+	if (sell.empty() && buy.empty()) return fail("nothing to trade");
+	CTrade* t = io->GetTrade();
+	t->StartTradeEx(A);
+	struct Line { CInventoryItem* ii; u32 price; };
+	xr_vector<Line> ls, lb;
+	float w = A->inventory().TotalWeight();
+	s64 gain = 0; // avatar money change
+	auto side = [&](const xr_vector<u16>& ids, u16 owner, bool npc_buys, xr_vector<Line>& out) -> const char* {
+		for (size_t i = 0; i < ids.size(); ++i)
+		{
+			for (size_t j = 0; j < i; ++j) if (ids[j] == ids[i]) return "duplicate item";
+			CSE_Abstract* se = S->game->get_entity_from_eid(ids[i]);
+			if (!se || se->ID_Parent != owner) return "item is not owned by that party";
+			CInventoryItem* ii = online_item(ids[i]);
+			if (!ii || !ii->CanTrade()) return "item cannot be traded";
+			if (!npc_buys && !io->CInventoryOwner::AllowItemToTrade(ii, ii->m_ItemCurrPlace)) return "npc does not offer this item";
+			const u32 price = t->GetItemPrice(ii, npc_buys);
+			if (!price) return "npc does not trade this item";
+			out.push_back({ii, price});
+			gain += npc_buys ? s64(price) : -s64(price);
+			w += npc_buys ? -ii->Weight() : ii->Weight();
+		}
+		return nullptr;
+	};
+	const char* r = side(sell, av, true, ls);
+	if (!r) r = side(buy, npc, false, lb);
+	const s64 am = s64(A->get_money()) + gain, nm = s64(io->get_money()) - gain;
+	if (!r && am < 0) r = "avatar has not enough money";
+	if (!r && nm < 0 && !io->InfinitiveMoney()) r = "npc has not enough money";
+	if (!r && !buy.empty() && w > A->MaxCarryWeight() * g_mp_weight_factor) r = "avatar would be overweight";
+	if (r) { t->StopTrade(); return fail(r); }
+	for (const xr_vector<u16>* ids : {&sell, &buy})
+		for (u16 i : *ids) send_pair(S, ids == &sell ? av : npc, ids == &sell ? npc : av, i);
+	A->set_money(u32(am), true);
+	io->set_money(u32(_max(nm, s64(0))), true);
+	for (const xr_vector<Line>* side_lines : {&ls, &lb})
+		for (const Line& l : *side_lines) A->callback(GameObject::eTradeSellBuyItem)(l.ii->object().lua_game_object(), side_lines == &ls, l.price);
+	t->StopTrade();
+	++s_trade_ok;
+	Msg("[mp] npc trade %u<->%u ok: sold %u, bought %u, money %d", (u32)av, (u32)npc, (u32)ls.size(), (u32)lb.size(), (int)gain);
+	return "ok";
+}
+
+static const char* hook_npc_trade(u16 av, u16 npc, const char* sell, const char* buy)
+{
+	xr_vector<u16> is, ib;
+	parse_ids(sell, is); parse_ids(buy, ib);
+	return do_npc_trade(av, npc, is, ib);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// M_MP_TRADE (docs/protocol.md 13.11): npc trade, and offer / accept / cancel between two avatars. Main thread only.
+enum { TR_NPC, TR_OFFER, TR_ACCEPT, TR_CANCEL, TR_RESULT };
+struct Offer { u16 to; u32 id, at; xr_vector<u16> give, want; int money; };
+static std::map<u16, Offer> s_offers; // by offering avatar; one pending offer each, 30 s
+static u32 s_offer_id;
+
+static void send_to_avatar(xrServer* S, u16 av, NET_Packet& P)
+{
+	IClient* c = S->FindClient([av](IClient* cl) { xrClientData* x = static_cast<xrClientData*>(cl); return x->mp_remote && x->mp_has_avatar && x->mp_avatar_eid == av; });
+	if (c) S->SendTo(c->ID, P, net_flags(TRUE, TRUE));
+}
+
+static void trade_result(xrServer* S, u16 av, u8 op, u16 partner, const char* r, u32 offer_id)
+{
+	NET_Packet P;
+	P.w_begin(M_MP_TRADE);
+	P.w_u8(TR_RESULT); P.w_u8(op); P.w_u16(partner); P.w_u8(!xr_strcmp(r, "ok")); P.w_stringZ(r); P.w_u32(offer_id);
+	send_to_avatar(S, av, P);
+}
+
+static bool read_ids(NET_Packet& P, xr_vector<u16>& out)
+{
+	if (P.r_elapsed() < 1) return false;
+	const u8 n = P.r_u8();
+	if (n > 32 || P.r_elapsed() < int(n) * 2) return false;
+	for (u8 i = 0; i < n; ++i) out.push_back(P.r_u16());
+	return true;
+}
+
+static void run_trade_msg(xrServer* S, xrClientData* CL, NET_Packet& P)
+{
+	const u16 av = CL->mp_avatar_eid;
+	const u8 op = P.r_u8();
+	const u16 other = P.r_u16(); // queue guarantees 3 bytes
+	const u32 now = Device.dwTimeGlobal;
+	xr_vector<u16> a, b;
+	switch (op)
+	{
+	case TR_NPC:
+		if (!read_ids(P, a) || !read_ids(P, b)) break;
+		trade_result(S, av, op, other, do_npc_trade(av, other, a, b), 0);
+		return;
+	case TR_OFFER:
+		{
+			if (!read_ids(P, a) || !read_ids(P, b) || P.r_elapsed() < 4) break;
+			const int money = P.r_s32();
+			auto it = s_offers.find(av);
+			CActor* A = av_actor(av); CActor* B = mp_is_avatar(other) && other != av ? av_actor(other) : nullptr;
+			if (it != s_offers.end() && now - it->second.at < 1000) { trade_result(S, av, op, other, "offers too fast", 0); return; }
+			if (!A || !B || !B->g_Alive() || A->Position().distance_to(B->Position()) > g_mp_trade_range) { trade_result(S, av, op, other, "partner not available", 0); return; }
+			Offer o = {other, ++s_offer_id, now, a, b, money};
+			s_offers[av] = o;
+			NET_Packet F;
+			F.w_begin(M_MP_TRADE);
+			F.w_u8(TR_OFFER); F.w_u16(av); F.w_u32(o.id);
+			F.w_u8(u8(a.size())); for (u16 i : a) F.w_u16(i);
+			F.w_u8(u8(b.size())); for (u16 i : b) F.w_u16(i);
+			F.w_s32(money);
+			send_to_avatar(S, other, F);
+			Msg("[mp] trade offer %u: %u -> %u (%u for %u, money %d)", o.id, (u32)av, (u32)other, (u32)a.size(), (u32)b.size(), money);
+			trade_result(S, av, op, other, "ok", o.id);
+			return;
+		}
+	case TR_ACCEPT:
+		{
+			if (P.r_elapsed() < 4) break;
+			const u32 id = P.r_u32(); // the id pins what was offered: a changed offer has a new id
+			auto it = s_offers.find(other);
+			if (it == s_offers.end() || it->second.to != av || it->second.id != id || now - it->second.at > 30000) { trade_result(S, av, op, other, "no such offer", id); return; }
+			const Offer o = it->second;
+			s_offers.erase(it);
+			const char* r = do_trade(other, av, o.give, o.want, o.money);
+			trade_result(S, av, op, other, r, id);
+			trade_result(S, other, op, av, r, id);
+			return;
+		}
+	case TR_CANCEL:
+		s_offers.erase(av);
+		trade_result(S, av, op, av, "ok", 0); // the partner field of a cancel result is the sender's own avatar id
+		return;
+	}
+	mp_val_violation(CL, VC_PACKET, "bad trade message");
 }
 
 static int hook_count(int cat, int what)

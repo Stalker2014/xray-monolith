@@ -1374,6 +1374,7 @@ bool mp_story_campaign_lua() { return mp_story_campaign(); }
 // phase 3.3/3.4 (hooks are set by the server flavour): level.mp_inv_event(avatar, "take"|"drop"|..., dest (65535 = avatar), item, extra, sarg) -> "ok" or the reject reason
 LPCSTR mp_inv_event_lua(u16 av, LPCSTR ev, u16 dest, u16 item, u16 extra, LPCSTR sarg) { return g_mp_inv_event_hook ? g_mp_inv_event_hook(av, ev, dest, item, extra, sarg) : "no server"; }
 LPCSTR mp_trade_lua(u16 a, u16 b, LPCSTR ia, LPCSTR ib, int money) { return g_mp_trade_hook ? g_mp_trade_hook(a, b, ia, ib, money) : "no server"; }
+LPCSTR mp_npc_trade_lua(u16 av, u16 npc, LPCSTR sell, LPCSTR buy) { return g_mp_npc_trade_hook ? g_mp_npc_trade_hook(av, npc, sell, buy) : "no server"; }
 int mp_val_count_lua(int cat, int what) { return g_mp_val_count_hook ? g_mp_val_count_hook(cat, what) : -1; }
 
 // mp: anchors for the A-Life online/offline switch; table of vectors, empty/nil clears
@@ -3165,6 +3166,7 @@ void CLevel::script_register(lua_State* L)
 			def("mp_story_campaign", &mp_story_campaign_lua),
 			def("mp_inv_event", &mp_inv_event_lua),
 			def("mp_trade", &mp_trade_lua),
+			def("mp_npc_trade", &mp_npc_trade_lua),
 			def("mp_val_count", &mp_val_count_lua),
 			def("mp_set_anchors", &mp_set_anchors),
 			def("spawn_phantom", spawn_phantom),

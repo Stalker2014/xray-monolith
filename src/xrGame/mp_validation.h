@@ -18,7 +18,7 @@ extern float g_mp_trade_range;    // m, avatar to avatar for mp_trade
 extern float g_mp_weight_factor;  // hard cap on carried weight = factor * MaxCarryWeight (the stock game lets the actor take anything and just slows down)
 
 bool mp_val_gate(xrServer* S, xrClientData* CL, u16 type);              // net thread: may a remote client send this message type? counts and strikes if not
-void mp_val_queue_event(xrClientData* CL, NET_Packet& P);                // net thread: keep an M_EVENT of a remote client for the main thread
+void mp_val_queue_event(xrClientData* CL, u16 type, NET_Packet& P);      // net thread: keep an M_EVENT / M_MP_TRADE of a remote client for the main thread
 void mp_val_violation(xrClientData* CL, int cat, const char* why);      // any thread: one strike
 void mp_val_tick(xrServer* S);                                           // main thread, before the client list is built: apply kicks and bans
 void mp_val_drain(xrServer* S, xrClientData* CL);                        // main thread: validate and execute the queued events of one client
