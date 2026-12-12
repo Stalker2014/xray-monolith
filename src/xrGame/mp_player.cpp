@@ -52,3 +52,22 @@ CActor* mp_actor_of(u16 owner)
 CActor* mp_ctx_actor() { return mp_actor_of(s_ctx_player); }
 
 bool mp_story_campaign() { return g_mp_story_campaign != 0 || strstr(Core.Params, "-mp_story") != nullptr; }
+
+const char* (*g_mp_inv_event_hook)(u16, const char*, u16, u16, u16, const char*) = nullptr;
+const char* (*g_mp_trade_hook)(u16, u16, const char*, const char*, int) = nullptr;
+int (*g_mp_val_count_hook)(int, int) = nullptr;
+
+CActor* mp_actor_near(const CObject* o)
+{
+	const CALifeSimulator* sim = ai().get_alife();
+	if (!o || !sim || sim->m_avatars.empty()) return mp_actor_of(0);
+	CActor* best = nullptr; float bd = flt_max;
+	for (auto& kv : sim->m_avatars)
+	{
+		CActor* a = smart_cast<CActor*>(Level().Objects.net_Find(kv.second.id));
+		if (!a || !a->g_Alive()) continue;
+		const float d = a->Position().distance_to_sqr(o->Position());
+		if (d < bd) { bd = d; best = a; }
+	}
+	return best ? best : mp_actor_of(0);
+}

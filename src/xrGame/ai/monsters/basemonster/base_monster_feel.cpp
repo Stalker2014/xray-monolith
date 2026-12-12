@@ -25,6 +25,9 @@
 #include "profiler.h"
 #include "../../../ActorEffector.h"
 #include "../../../../xrEngine/CameraBase.h"
+#include "../../../mp_player.h"
+// phase 3.3: abilities act on the avatar nearest to this monster (the ghost when no avatar is online), not always on the ghost actor
+#define Actor() mp_actor_near(this)
 
 void CBaseMonster::feel_sound_new(CObject* who, int eType, CSound_UserDataPtr user_data, const Fvector& Position,
                                   float power)

@@ -15,7 +15,16 @@ u16 mp_player_of(u16 id);       // avatar that owns entity `id` (itself, or the 
 CActor* mp_actor_of(u16 owner); // online CActor of an owner id; the ghost (Actor()) for 0 / MP_NO_PLAYER; null if not online
 CActor* mp_ctx_actor();         // mp_actor_of(mp_ctx_player())
 void mp_player_migrate(u16 old_id, u16 new_id); // server only (mp_player_sv.cpp): re-key engine state of a respawned avatar
-bool mp_story_campaign();       // story campaign switch (default OFF): cvar mp_story_campaign / -mp_story
+bool mp_story_campaign();
+class CObject;
+CActor* mp_actor_near(const CObject* o); // online avatar actor nearest to `o` (monster abilities, box callbacks); the ghost when no avatar is online
+
+// phase 3.3/3.4 hooks, set by mp_inventory_sv.cpp (server flavour only); null on a mirror. Lua: level.mp_inv_event / level.mp_trade / level.mp_val_*.
+// mp_inv_event: runs one client inventory event through the same validation as a remote client's M_EVENT; returns "ok" or the reject reason.
+extern const char* (*g_mp_inv_event_hook)(u16 avatar, const char* ev, u16 dest, u16 item, u16 extra, const char* sarg); // ev: take drop sell buy slot belt ruck eat activate_slot upgrade hit money destroy
+// mp_trade: atomic swap of items (and money A->B) between two avatars: validated as a whole first, then performed. "ok" or the reason.
+extern const char* (*g_mp_trade_hook)(u16 a, u16 b, const char* items_a, const char* items_b, int money_a_to_b);
+extern int (*g_mp_val_count_hook)(int category, int what); // validation counters (category 0..3 = move,hit,packet,perm; what 0 violations, 1 kicks, 2 bans)       // story campaign switch (default OFF): cvar mp_story_campaign / -mp_story
 
 struct mp_ctx_scope             // RAII: run engine code on behalf of a player
 {

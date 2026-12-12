@@ -39,6 +39,9 @@
 
 #include "controller_psy_hit.h"
 #include "../monster_cover_manager.h"
+#include "../../../mp_player.h"
+// phase 3.3: abilities act on the avatar nearest to this monster (the ghost when no avatar is online), not always on the ghost actor
+#define Actor() mp_actor_near(this)
 //#include "controller_psy_aura.h"
 
 #ifdef _DEBUG

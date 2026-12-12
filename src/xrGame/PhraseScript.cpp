@@ -3,6 +3,13 @@
 #include "script_engine.h"
 #include "ai_space.h"
 #include "gameobject.h"
+#include "mp_player.h"
+static u16 mp_dialog_player(const CGameObject* a, const CGameObject* b) // the avatar among the two speakers (or 0: no context, the ghost)
+{
+	if (a && mp_is_avatar(a->ID())) return a->ID();
+	if (b && mp_is_avatar(b->ID())) return b->ID();
+	return 0;
+}
 #include "script_game_object.h"
 #include "infoportion.h"
 #include "inventoryowner.h"
@@ -172,6 +179,7 @@ bool CDialogScriptHelper::Precondition(const CGameObject* pSpeakerGO1,
                                        LPCSTR phrase_id,
                                        LPCSTR next_phrase_id) const
 {
+	mp_ctx_scope mp_ctx(mp_dialog_player(pSpeakerGO1, pSpeakerGO2)); // phase 3.3: dialog scripts run for the avatar in the dialog
 	bool predicate_result = true;
 
 	if (!CheckInfo(smart_cast<const CInventoryOwner*>(pSpeakerGO1)))
@@ -234,6 +242,7 @@ bool CDialogScriptHelper::Precondition(const CGameObject* pSpeakerGO1,
 void CDialogScriptHelper::Action(const CGameObject* pSpeakerGO1, const CGameObject* pSpeakerGO2, LPCSTR dialog_id,
                                  LPCSTR phrase_id) const
 {
+	mp_ctx_scope mp_ctx(mp_dialog_player(pSpeakerGO1, pSpeakerGO2));
 	TransferInfo(smart_cast<const CInventoryOwner*>(pSpeakerGO1));
 
 	for (u32 i = 0; i < Actions().size(); ++i)
