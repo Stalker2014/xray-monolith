@@ -45,6 +45,11 @@ xrClientData::xrClientData() :
 	mp_move_t = 0;
 	mp_log_t = 0;
 	mp_avatar_eid = 0xffff;
+	mp_play = mp_in_set = FALSE;
+	mp_own_sent = 0xffff;
+	mp_budget = 0.f;
+	mp_corr_t = 0;
+	mp_in_eid = 0xffff;
 	mp_tick = 0;
 	mp_last_fire = 0;
 	mp_health = 100.f;
@@ -529,6 +534,20 @@ u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadc
 			Fvector v;
 			P.r_vec3(v);
 			CL->mp_req = v; // ponytail: not atomic with the flag; a torn read costs one rejected/odd step
+			if (P.r_elapsed() >= 16) // input state of a playing client
+			{
+				const float my = P.r_float(), ty = P.r_float(), pi = P.r_float();
+				const u16 ms = P.r_u16(), eid = P.r_u16();
+				if (_valid(my) && _valid(ty) && _valid(pi))
+				{
+					CL->mp_in_myaw = angle_normalize(my);
+					CL->mp_in_tyaw = angle_normalize(ty);
+					CL->mp_in_pitch = pi;
+					CL->mp_in_mstate = ms;
+					CL->mp_in_eid = eid;
+					CL->mp_in_set = TRUE;
+				}
+			}
 			CL->mp_req_set = TRUE;
 		}
 		break;
@@ -563,6 +582,9 @@ u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadc
 			VERIFY(verify_entities());
 #endif
 		}
+		break;
+	case M_MP_CTRL:
+		if (CL && CL->mp_remote) CL->mp_play = TRUE;
 		break;
 	case M_MP_TRADE:
 		if (CL && CL->mp_remote) mp_val_queue_event(CL, M_MP_TRADE, P);
