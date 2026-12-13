@@ -97,6 +97,7 @@ enum
 	M_MP_FX, // mp: worker -> mirror: shot feedback (docs/protocol.md 13.5)
 	M_MP_TRADE, // mp: both ways: npc and player trade (docs/protocol.md 13.11)
 	M_MP_CTRL, // mp: client -> worker: 'I play' (send my own actor); worker -> client: vec3 position correction (13.12)
+	M_MP_AIM, // mp: client -> worker: vec3 origin, vec3 dir of the own actor's weapon (13.13)
 
 	MSG_FORCEDWORD = u32(-1)
 };

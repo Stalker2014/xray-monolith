@@ -10,6 +10,7 @@
 #include "xrServer.h"
 #include "mp_player.h"
 #include "mp_validation.h"
+#include "xr_level_controller.h"
 #include "Level.h"
 #include "Actor.h"
 #include "Inventory.h"
@@ -166,6 +167,15 @@ static const char* check_event(xrServer* S, u16 av, u16 ev, u16 dest, NET_Packet
 	if (!A->g_Alive()) return "avatar is dead";
 	switch (ev)
 	{
+	case GE_INV_ACTION:
+		{ // the weapon keys of a playing client, run by the stock CActor::OnEvent on its avatar (13.13): u16 cmd, u32 flags, 2 x s32 seeds
+			if (dest != av || P.r_elapsed() != 14) return "bad input action";
+			const u16 cmd = P.r_u16();
+			if (!((cmd >= kWPN_1 && cmd <= kWPN_6) || cmd == kWPN_NEXT || cmd == kWPN_FIRE || cmd == kWPN_ZOOM || cmd == kWPN_RELOAD || cmd == kWPN_FUNC ||
+			      cmd == kWPN_FIREMODE_NEXT || cmd == kWPN_FIREMODE_PREV))
+				return why("input action %u not allowed", (u32)cmd);
+			return nullptr;
+		}
 	case GE_OWNERSHIP_TAKE:
 	case GE_TRADE_BUY:
 		{

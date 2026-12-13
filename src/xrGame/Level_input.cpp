@@ -167,9 +167,10 @@ void CLevel::IR_OnKeyboardPress(int key)
 
 	EGameActions _curr = get_binded_action(key);
 
-	// mp: a playing client has no HUD/inventory yet, and the stock UI and key scripts behind the other actions need db.actor and alife:
-	// only movement, look and the menu / console / screenshot keys get through (remove with the UI step)
-	if (MP_MIRROR() && g_actor && !(_curr < kCAM_1 || _curr == kQUIT || _curr == kCONSOLE || _curr == kSCREENSHOT || _curr == kPAUSE))
+	// mp: a playing client has no inventory screens yet, and the stock UI and key scripts behind the other actions need db.actor and alife:
+	// only movement, look, weapon and the menu / console / screenshot keys get through (remove with the UI step)
+	const bool mp_weapon_key = (_curr >= kWPN_1 && _curr <= kWPN_6) || _curr == kWPN_NEXT || (_curr >= kWPN_FIRE && _curr <= kWPN_FIREMODE_NEXT);
+	if (MP_MIRROR() && g_actor && !(_curr < kCAM_1 || mp_weapon_key || _curr == kQUIT || _curr == kCONSOLE || _curr == kSCREENSHOT || _curr == kPAUSE))
 		return;
 
     if (_curr == kEDITOR)

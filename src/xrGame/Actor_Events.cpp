@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
+#include "mp_player.h"
 #include "actor.h"
 #include "customdetector.h"
 #include "weapon.h"
@@ -171,6 +173,7 @@ void CActor::OnEvent(NET_Packet& P, u16 type)
 				break;
 			}
 
+			mp_ctx_scope _mp_ctx(MP_WORKER() && mp_is_avatar(ID()) ? ID() : 0); // mp: script hooks of the weapon input see this player
 			if (flags & CMD_START)
 			{
 				if (cmd == kWPN_ZOOM)
