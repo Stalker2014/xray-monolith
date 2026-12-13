@@ -1,5 +1,6 @@
 #include "pch_script.h"
 #include "../xrCore/mp_systime.h"
+#include "mp_player.h"
 #include "entity_alive.h"
 #include "inventoryowner.h"
 #include "inventory.h"
@@ -284,6 +285,9 @@ void CEntityAlive::Hit(SHit* pHDS)
 	                         pHDS->aim_bullet);
 
 	//èçìåíèòü ñîñòîÿíèå, ïåðåä òåì êàê ðîäèòåëüñêèé êëàññ îáðàáîòàåò õèò
+	if (MP_WORKER() && HDS.who && mp_is_avatar(HDS.who->ID())) // mp: a player's real bullet landed (the legacy M_MP_FIRE path logs its own)
+		Msg("[mp] hit %s id=%u by avatar %u power=%.2f bone=%d health=%.2f", cNameSect().c_str(), ID(), HDS.who->ID(), HDS.power, (int)HDS.boneID, GetfHealth());
+
 	CWound* pWound = conditions().ConditionHit(&HDS);
 	if (pWound && !pWound->GetDestroy())
 	{

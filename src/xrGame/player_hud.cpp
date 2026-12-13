@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 #include "player_hud.h"
 #include "Level.h"
 #include "HudItem.h"
@@ -2218,6 +2219,8 @@ bool player_hud::allow_activation(CHudItem* item)
 shared_str current_player_hud_sect;
 void player_hud::attach_item(CHudItem* item)
 {
+	// mp: the worker has one HUD (its ghost actor's); avatars holding weapons must not take it over
+	if (MP_WORKER() && item->object().H_Parent() != Level().CurrentViewEntity()) return;
 	attachable_hud_item* pi = item->HudItemData();
 	int item_idx = pi->m_attach_place_idx;
 

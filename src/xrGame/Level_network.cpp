@@ -304,7 +304,8 @@ void CLevel::Send(NET_Packet& P, u32 dwFlags, u32 dwTimeout)
 	if (MP_MIRROR() && P.B.count >= 2)
 	{
 		const u16 type = *(u16*)P.B.data;
-		if (type == M_EVENT || type == M_EVENT_PACK || type == M_SPAWN || type == M_UPDATE)
+		const bool input = type == M_EVENT && P.B.count >= 8 && *(u16*)(P.B.data + 6) == GE_INV_ACTION; // weapon keys (13.13)
+		if (!input && (type == M_EVENT || type == M_EVENT_PACK || type == M_SPAWN || type == M_UPDATE))
 		{
 			static u32 n = 0;
 			if (n++ < 20) Msg("[mp] cl not sent: message %u (event type %u)", u32(type), type == M_EVENT && P.B.count >= 8 ? u32(*(u16*)(P.B.data + 6)) : 0u);

@@ -4,6 +4,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "pch_script.h"
+#include "../xrCore/mp_systime.h"
 #include "mp_player.h"
 #include "inventory.h"
 #include "actor.h"
@@ -686,6 +687,14 @@ void CInventory::SendActionEvent(u16 cmd, u32 flags)
 {
 	CActor* pActor = smart_cast<CActor*>(m_pOwner);
 	if (!pActor) return;
+
+	if (MP_MIRROR() && cmd == kWPN_FIRE) // mp: the aim goes first on the same reliable channel, then 30 Hz while held (mp_play_frame)
+	{
+		extern BOOL g_mp_fire_held;
+		extern void mp_send_aim(CActor*);
+		g_mp_fire_held = !!(flags & CMD_START);
+		if (g_mp_fire_held) mp_send_aim(pActor);
+	}
 
 	NET_Packet P;
 	pActor->u_EventGen(P, GE_INV_ACTION, pActor->ID());

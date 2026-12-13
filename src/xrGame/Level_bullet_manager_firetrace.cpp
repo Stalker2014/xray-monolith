@@ -4,6 +4,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 #include "Level_Bullet_Manager.h"
 #include "entity.h"
 #include "../xrEngine/gamemtllib.h"
@@ -39,6 +40,9 @@ BOOL CBulletManager::test_callback(const collide::ray_defs& rd, CObject* object,
 {
 	if (!object)
 		return TRUE;
+
+	// mp: the worker's ghost actor stands at the spawn point, clients cannot see it: bullets pass through
+	if (MP_WORKER() && object == g_actor) return FALSE;
 
 	bullet_test_callback_data* pData = (bullet_test_callback_data*)params;
 	SBullet* bullet = pData->pBullet;

@@ -78,7 +78,7 @@ void CUIGameCustom::OnFrame()
 	}
 	Window->Update();
 	//update windows
-	if (GameIndicatorsShown() && psHUD_Flags.is(HUD_DRAW | HUD_DRAW_RT) && !MP_MIRROR()) // mp: the stock HUD reads alife/db.actor from Lua; HUD work is a later step
+	if (GameIndicatorsShown() && psHUD_Flags.is(HUD_DRAW | HUD_DRAW_RT) && (!MP_MIRROR() || (g_actor && g_actor->Local()))) // mp: a playing mirror has the stock HUD once it has its actor
 		UIMainIngameWnd->Update();
 	m_pMessagesWnd->Update();
 }
@@ -104,7 +104,7 @@ void CUIGameCustom::Render()
 					item->render_item_ui();
 			}
 		}
-		if (GameIndicatorsShown() && psHUD_Flags.is(HUD_DRAW | HUD_DRAW_RT) && !MP_MIRROR()) // mp: the stock HUD reads alife/db.actor from Lua; HUD work is a later step
+		if (GameIndicatorsShown() && psHUD_Flags.is(HUD_DRAW | HUD_DRAW_RT) && (!MP_MIRROR() || (g_actor && g_actor->Local())))
 			UIMainIngameWnd->Draw();
 	}
 	m_pMessagesWnd->Draw();

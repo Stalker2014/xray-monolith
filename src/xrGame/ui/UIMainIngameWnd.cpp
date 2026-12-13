@@ -19,6 +19,7 @@
 #include "../missile.h"
 #include "../Grenade.h"
 #include "../xrServerEntities/xrServer_objects_ALife.h"
+#include "../../xrCore/mp_systime.h"
 #include "../alife_simulator.h"
 #include "../alife_object_registry.h"
 #include "../game_cl_base.h"
@@ -678,7 +679,7 @@ void CUIMainIngameWnd::UpdateMainIndicators()
 		return;
 
 	UpdateQuickSlots();
-	if (IsGameTypeSingle())
+	if (IsGameTypeSingle() && !MP_MIRROR()) // mp: rankings are read from db.actor / alife scripts
 		CurrentGameUI()->GetPdaMenu().UpdateRankingWnd();
 
 	u8 flags = 0;

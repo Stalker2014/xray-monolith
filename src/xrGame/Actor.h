@@ -310,6 +310,8 @@ protected:
 public:
 	SActorMotions* m_anims;
 public:
+	// mp (worker): where this avatar's weapon fires from and to, sent by its client (M_MP_AIM); used by g_fireParams
+	Fvector m_mp_aim_o{}, m_mp_aim_d{};
 	// mp: the input state that travels in M_MP_MOVE (the playing client reads it, the worker writes it onto the avatar)
 	void mp_input_get(float& model_yaw, float& torso_yaw, float& pitch, u16& mstate) const
 	{

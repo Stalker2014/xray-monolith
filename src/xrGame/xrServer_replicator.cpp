@@ -21,6 +21,7 @@
 #include "Hit.h"
 #include "ai/stalker/ai_stalker.h"
 #include "inventory.h"
+#include "WeaponAmmo.h"
 #include "mp_validation.h"
 #include "ai/monsters/basemonster/base_monster.h"
 #include "ai/monsters/control_animation_base.h"
@@ -41,6 +42,7 @@ int g_mp_respawn_per_tick = 1; // max avatar respawns (actor creation) per tick,
 float g_mp_respawn_s = 5.f; // dead avatar waits this long, then respawns at the spawn point
 float g_mp_fire_origin_slack = 4.f; // m, a shot origin further than this from the authoritative avatar position is rejected
 float g_mp_fire_range_cap = 500.f;
+int g_mp_fire_legacy = 0; // 1: accept M_MP_FIRE (bot tests); 0: players shoot with their weapons only (13.13)
 int g_mp_fire_log = 0; // 1: log every shot that does not hit an avatar or NPC (what stopped it) // m, upper bound whatever the weapon table says
 static xr_set<u16> s_mp_dead_avatars; // entity ids of avatars that are dead (replicated to the others as GE_DIE)
 static struct mp_combat_stats_t { u32 fired, rate, bad, hit_npc, hit_av, hit_by_npc, hit_world, miss, kills_npc, kills_av, respawns, t; } s_cs;
@@ -59,6 +61,7 @@ void xrServer::mp_AcceptRemote(IClient* CL)
 	X->mp_active = FALSE;
 	X->mp_known.clear();
 	X->mp_dead.clear();
+	X->mp_own.clear();
 	Msg("[mp] remote client 0x%08x connected (%s)", CL->ID.value(), CL->m_cAddress.to_string().c_str());
 	char empty[1] = "";
 	SendConnectResult(CL, 1, 0, empty);
@@ -74,8 +77,22 @@ static void mp_send_destroy(xrServer* S, xrClientData* CL, u16 id)
 	S->SendTo(CL->ID, P, net_flags(TRUE, TRUE));
 }
 
+// GE_DESTROY of an item the client holds in its own inventory: the client refuses it while the item has a parent, so take it out first
+static void mp_drop_own(xrServer* S, xrClientData* CL, u16 parent, u16 id)
+{
+	if (!CL->mp_own.erase(id)) return;
+	NET_Packet P;
+	P.w_begin(M_EVENT);
+	P.w_u32(Level().timeServer());
+	P.w_u16(GE_OWNERSHIP_REJECT);
+	P.w_u16(parent);
+	P.w_u16(id);
+	P.w_u8(1); // just before destroy
+	S->SendTo(CL->ID, P, net_flags(TRUE, TRUE));
+}
+
 // Replicated classes. The interest radius per class comes from g_mp_rep_radius (NPCs) / g_mp_avatar_radius / g_mp_item_radius.
-enum { MPC_NONE, MPC_AVATAR, MPC_NPC, MPC_ITEM, MPC_CHILD }; // MPC_CHILD: the active weapon of a replicated stalker (spawned with ID_Parent, see protocol 13.7)
+enum { MPC_NONE, MPC_AVATAR, MPC_NPC, MPC_ITEM, MPC_CHILD, MPC_OWN }; // MPC_OWN: an item in the client's own avatar (13.13); MPC_CHILD: the active weapon of a replicated stalker (spawned with ID_Parent, see protocol 13.7)
 float g_mp_avatar_radius = 300.f;
 float g_mp_item_radius = 60.f;
 int g_mp_item_every = 5; // items and corpses carry little state: send their UPDATE every Nth replication tick
@@ -113,6 +130,8 @@ static xr_set<u16> s_mp_child_ids; // ids ever replicated as a held item: their 
 static int mp_classify(xrClientData* CL, CSE_Abstract* E)
 {
 	if (E->ID == CL->mp_avatar_eid) return MPC_NONE; // a client never gets its own avatar back
+	if (E->ID_Parent == CL->mp_avatar_eid) // our own inventory, once we have our actor
+		return CL->mp_own_sent == CL->mp_avatar_eid && E->owner && E->net_Ready && E->cast_inventory_item() ? MPC_OWN : MPC_NONE;
 	if (E->ID_Parent != 0xffff) // a held item: replicated only while it is the active item of a stalker this client knows
 	{
 		CSE_Abstract* P = E->owner && E->net_Ready ? server_ID_to_entity(E->ID_Parent) : nullptr;
@@ -127,7 +146,7 @@ static xr_vector<std::pair<CSE_Abstract*, int>> s_mp_cands;
 
 static float mp_class_radius(int c)
 {
-	if (c == MPC_CHILD) return 1e9f; // follows its parent
+	if (c == MPC_CHILD || c == MPC_OWN) return 1e9f; // follows its parent
 	return c == MPC_AVATAR ? g_mp_avatar_radius : c == MPC_ITEM ? g_mp_item_radius : g_mp_rep_radius;
 }
 
@@ -142,6 +161,8 @@ static bool mp_is_dead(CSE_Abstract* E)
 // live object position instead, so mirrors interpolate fresh data.
 static void mp_refresh(CSE_Abstract* E)
 {
+	if (CSE_ALifeItemAmmo* am = smart_cast<CSE_ALifeItemAmmo*>(E))
+		if (CWeaponAmmo* o = smart_cast<CWeaponAmmo*>(Level().Objects.net_Find(E->ID))) am->a_elapsed = o->m_boxCurr;
 	if (CSE_ALifeCreatureAbstract* cr = E->cast_creature_abstract())
 	{
 		if (smart_cast<CSE_ALifeCreatureActor*>(E)) return; // avatars: the entity is authoritative
@@ -232,7 +253,17 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 	if (CL->mp_play && CL->mp_own_sent != CL->mp_avatar_eid && !CL->mp_dead_av)
 		if (CSE_Abstract* E = ID_to_entity(CL->mp_avatar_eid))
 		{
-			if (CL->mp_own_sent != 0xffff) mp_send_destroy(this, CL, CL->mp_own_sent);
+			if (CL->mp_own_sent != 0xffff)
+			{
+				while (!CL->mp_own.empty()) // the old actor's items go before it does
+				{
+					const u16 id = *CL->mp_own.begin();
+					mp_drop_own(this, CL, CL->mp_own_sent, id);
+					mp_send_destroy(this, CL, id);
+					CL->mp_known.erase(id);
+				}
+				mp_send_destroy(this, CL, CL->mp_own_sent);
+			}
 			const Flags16 save = E->s_flags;
 			E->s_flags.set(M_SPAWN_OBJECT_ASPLAYER, TRUE);
 			E->s_flags.set(M_SPAWN_UPDATE, FALSE);
@@ -247,6 +278,8 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 
 	// 1. destroy: gone from the world, no longer replicable (e.g. an item picked up) or out of range (with hysteresis).
 	// A creature that died stays known as a corpse (it got GE_DIE below) until it is removed or leaves range.
+	static xr_vector<u16> rehanded; // mp: own <-> world (e.g. dropped on death): the client needs a frame to destroy before the same id spawns again
+	rehanded.clear();
 	for (int pass = 0; pass < 2; ++pass) // pass 0: held items (the client must drop them before the owner goes), pass 1: the rest
 	for (auto it = CL->mp_known.begin(); it != CL->mp_known.end();)
 	{
@@ -257,7 +290,8 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 		}
 		CSE_Abstract* E = ID_to_entity(it->first);
 		const int cls = E ? mp_classify(CL, E) : MPC_NONE;
-		bool keep = E && E == it->second && cls != MPC_NONE && (cls == MPC_CHILD || E->o_Position.distance_to(c) <= mp_class_radius(cls) + 20.f);
+		const bool own = CL->mp_own.count(it->first) != 0; // changed hands (box used up, dropped, picked up): destroy, then spawn it again
+		bool keep = E && E == it->second && cls != MPC_NONE && own == (cls == MPC_OWN) && (cls == MPC_CHILD || cls == MPC_OWN || E->o_Position.distance_to(c) <= mp_class_radius(cls) + 20.f);
 		if (keep)
 		{
 			++it;
@@ -265,6 +299,8 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 		}
 		Msg("[mp] rep -> 0x%08x destroy id=%u%s", CL->ID.value(), it->first,
 		    !E || E != it->second ? " (removed)" : (cls == MPC_NONE ? " (not replicable)" : " (out of range)"));
+		if (own) rehanded.push_back(it->first);
+		mp_drop_own(this, CL, CL->mp_own_sent, it->first);
 		mp_send_destroy(this, CL, it->first);
 		++s_rep_destroys;
 		CL->mp_dead.erase(it->first);
@@ -273,15 +309,25 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 
 	// 2. spawn new entities in range. Living creatures only: a corpse is only replicated to clients that watched it die.
 	int spawned = 0;
-	for (const auto& cd : s_mp_cands)
+	static xr_vector<std::pair<CSE_Abstract*, int>> own; // this client's inventory: spawned before anything else
+	own.clear();
+	if (CL->mp_own_sent == CL->mp_avatar_eid)
+		if (CSE_Abstract* A = ID_to_entity(CL->mp_avatar_eid))
+			for (u16 id : A->children)
+				if (CSE_Abstract* E = ID_to_entity(id))
+					if (mp_classify(CL, E) == MPC_OWN) own.push_back(std::make_pair(E, (int)MPC_OWN));
+	for (int list = 0; list < 2; ++list)
+	for (const auto& cd : list ? s_mp_cands : own)
 	{
 		CSE_Abstract* E = cd.first;
 		const int cls = cd.second;
 		if (E->ID == CL->mp_avatar_eid || CL->mp_known.find(E->ID) != CL->mp_known.end()) continue;
+		if (std::find(rehanded.begin(), rehanded.end(), E->ID) != rehanded.end()) continue; // next tick
 		if (cls == MPC_CHILD)
 		{
 			if (CL->mp_known.find(E->ID_Parent) == CL->mp_known.end()) continue; // parent not (yet) on the client
 		}
+		else if (cls == MPC_OWN) {}
 		else if (cls != MPC_ITEM && mp_is_dead(E)) continue;
 		else if (E->o_Position.distance_to(c) > mp_class_radius(cls)) continue;
 		if (spawned++ >= g_mp_spawn_per_tick || s_spawn_left <= 0) break; // the rest follows next tick (it is not in mp_known yet)
@@ -297,7 +343,8 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 		E->s_flags = save;
 		SendTo(CL->ID, P, net_flags(TRUE, TRUE));
 		CL->mp_known[E->ID] = E;
-		if (cls == MPC_CHILD) s_mp_child_ids.insert(E->ID);
+		if (cls == MPC_CHILD || cls == MPC_OWN) s_mp_child_ids.insert(E->ID);
+		if (cls == MPC_OWN) CL->mp_own.insert(E->ID);
 		Msg("[mp] rep -> 0x%08x spawn id=%u %s class=%d pos=(%.1f,%.1f,%.1f) bytes=%u", CL->ID.value(), E->ID,
 		    E->name_replace(), cls, E->o_Position.x, E->o_Position.y, E->o_Position.z, P.B.count);
 	}
@@ -313,13 +360,14 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 		CSE_Abstract* E = kv.second;
 		const int cls = mp_classify(CL, E);
 		if (cls == MPC_CHILD) continue; // held items follow their stalker's hand bone, nothing to update
-		if (cls != MPC_ITEM && mp_is_dead(E) && CL->mp_dead.insert(E->ID).second)
+		if (cls == MPC_OWN && !smart_cast<CSE_ALifeItemAmmo*>(E)) continue; // only box counts: CWeapon::net_Import would fight the state events
+		if (cls != MPC_ITEM && cls != MPC_OWN && mp_is_dead(E) && CL->mp_dead.insert(E->ID).second)
 		{
 			mp_send_die(this, CL, E->ID);
 			Msg("[mp] rep -> 0x%08x die id=%u %s", CL->ID.value(), E->ID, E->name_replace());
 		}
 		if (cls == MPC_ITEM && !slow_tick) continue;
-		if (log_now && cls != MPC_ITEM)
+		if (log_now && cls != MPC_ITEM && cls != MPC_OWN)
 			Msg("[mp] sv 0x%08x %s id=%u %s pos=(%.2f,%.2f,%.2f)", CL->ID.value(), cls == MPC_AVATAR ? "avatar-ent" : "stalker", E->ID,
 			    E->name_replace(), E->o_Position.x, E->o_Position.y, E->o_Position.z);
 		mp_refresh(E);
@@ -345,6 +393,8 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 	A.w_vec3(c);
 	A.w_float(CL->mp_health);
 	A.w_u8(CL->mp_dead_av ? 1 : 0);
+	CActor* av = smart_cast<CActor*>(Level().Objects.net_Find(CL->mp_avatar_eid));
+	A.w_u8(u8(!CL->mp_dead_av && av ? av->inventory().GetActiveSlot() : NO_ACTIVE_SLOT)); // weapon in hand (NO_ACTIVE_SLOT = 0)
 	SendTo(CL->ID, A, net_flags(FALSE, TRUE));
 	if (log_now)
 		Msg("[mp] sv 0x%08x avatar pos=(%.2f,%.2f,%.2f) known=%u", CL->ID.value(), c.x, c.y, c.z, (u32)CL->mp_known.size());
@@ -615,6 +665,7 @@ void xrServer::mp_UpdateAvatars()
 			X->mp_dead_av = FALSE;
 			X->mp_health = 100.f;
 			X->mp_req_set = FALSE;
+			X->mp_aim_set = FALSE;
 			X->mp_budget = 0.f;
 			X->mp_has_avatar = FALSE;
 			if (mp_avatar_add(X->ID.value(), p, &X->mp_pos, ai().alife().graph().actor()->m_tNodeID))
@@ -630,12 +681,15 @@ void xrServer::mp_UpdateAvatars()
 			}
 			continue;
 		}
+		if (X->mp_aim_set) // the aim arrived before the fire press queued below (same reliable channel)
+			if (CActor* a = smart_cast<CActor*>(Level().Objects.net_Find(X->mp_avatar_eid))) { a->m_mp_aim_o = X->mp_aim_o; a->m_mp_aim_d = X->mp_aim_d; }
 		mp_val_drain(this, X); // queued inventory events of this client (validated, then run as the server client)
 		xr_vector<xrClientData::mp_fire_t> shots;
 		{
 			xrCriticalSection::raii g(&X->mp_fire_cs);
 			shots.swap(X->mp_fire_q);
 		}
+		if (g_mp_fire_legacy)
 		for (const auto& sh : shots)
 		{
 			mp_ProcessFire(X, sh, cls, now);
@@ -773,6 +827,7 @@ void xrServer::mp_OnRemoteConnected(xrClientData* CL)
 	SendConfigFinished(CL->ID);
 	CL->mp_known.clear();
 	CL->mp_dead.clear();
+	CL->mp_own.clear();
 	CL->mp_active = TRUE;
 	Msg("[mp] client 0x%08x configured; replicating stalkers within %.0f m of its avatar", CL->ID.value(), g_mp_rep_radius);
 }

@@ -881,6 +881,22 @@ void mp_play_correction(const Fvector& p)
 	}
 }
 
+// M_MP_AIM (13.13): where our weapon fires, from the stock first-person pick (HUD muzzle and recoil included)
+BOOL g_mp_fire_held = FALSE;
+void mp_send_aim(CActor* a)
+{
+	Fvector o = {0, 0, 0}, d = {0, 0, 0};
+	a->g_fireParams(nullptr, o, d);
+	if (!d.square_magnitude()) return;
+	d.normalize();
+	NET_Packet P;
+	P.w_begin(M_MP_AIM);
+	P.w_vec3(o);
+	P.w_vec3(d);
+	Level().Send(P, net_flags(TRUE, TRUE));
+	Level().Flush_Send_Buffer();
+}
+
 // once per frame on a playing mirror; true when our own actor exists (it drives the camera)
 bool mp_play_frame()
 {
@@ -908,6 +924,12 @@ bool mp_play_frame()
 	// health is the worker's; keep the local actor alive (death and respawn are driven by the worker)
 	g_actor->SetfHealth(_max(g_mp_health, 1.f) / 100.f);
 	g_actor->conditions().ClearWounds();
+	static u32 s_aim_t = 0;
+	if (g_mp_fire_held && !g_mp_dead && now - s_aim_t >= 33)
+	{
+		s_aim_t = now;
+		mp_send_aim(g_actor);
+	}
 	if (!g_mp_dead && now - s_send_t >= 40)
 	{
 		s_send_t = now;
@@ -3135,6 +3157,7 @@ void CCC_RegisterCommands()
 	CMD2(CCC_MpInput, "mp_look", 1);
 #if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	CMD4(CCC_Integer, "mp_fire_log", &g_mp_fire_log, 0, 1);
+	{ extern int g_mp_fire_legacy; CMD4(CCC_Integer, "mp_fire_legacy", &g_mp_fire_legacy, 0, 1); }
 	CMD4(CCC_Float, "mp_respawn_s", &g_mp_respawn_s, 0.5f, 600.f);
 	CMD4(CCC_Float, "mp_fire_origin_slack", &g_mp_fire_origin_slack, 0.5f, 50.f);
 	CMD4(CCC_Float, "mp_fire_range_cap", &g_mp_fire_range_cap, 10.f, 2000.f);

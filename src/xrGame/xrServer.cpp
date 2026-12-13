@@ -45,6 +45,7 @@ xrClientData::xrClientData() :
 	mp_move_t = 0;
 	mp_log_t = 0;
 	mp_avatar_eid = 0xffff;
+	mp_aim_set = FALSE;
 	mp_play = mp_in_set = FALSE;
 	mp_own_sent = 0xffff;
 	mp_budget = 0.f;
@@ -516,6 +517,8 @@ u32 xrServer::OnMessageSync(NET_Packet& P, ClientID sender)
 
 extern float g_fCatchObjectTime;
 
+extern float g_mp_fire_origin_slack;
+
 u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadcasting with "flags" as returned
 {
 	u16 type;
@@ -549,6 +552,23 @@ u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadc
 				}
 			}
 			CL->mp_req_set = TRUE;
+		}
+		break;
+	case M_MP_AIM:
+		if (CL && CL->mp_remote && P.r_elapsed() >= 2 * sizeof(Fvector))
+		{
+			Fvector o, d;
+			P.r_vec3(o);
+			P.r_vec3(d);
+			const float len = d.magnitude();
+			if (!(_valid(o) && _valid(d)) || _abs(len - 1.f) > 0.1f || o.distance_to(CL->mp_pos) > g_mp_fire_origin_slack)
+			{
+				mp_val_violation(CL, VC_HIT, "aim origin/direction invalid");
+				break;
+			}
+			CL->mp_aim_o = o; // ponytail: written on the net thread, read on the main thread; a torn value is one odd shot
+			CL->mp_aim_d.mul(d, 1.f / len);
+			CL->mp_aim_set = TRUE;
 		}
 		break;
 	case M_MP_FIRE:

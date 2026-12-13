@@ -2,6 +2,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 
 #include "actor.h"
 #include "actoreffector.h"
@@ -113,6 +114,18 @@ SPickParam& CActor::GetPick()
 
 void CActor::g_fireParams(const CHudItem* pHudItem, Fvector& fire_pos, Fvector& fire_dir)
 {
+	// mp: the worker's HUD and camera pick belong to its ghost actor; an avatar fires where its client says (M_MP_AIM, 13.13)
+	if (MP_WORKER() && this != Level().CurrentViewEntity())
+	{
+		fire_pos = m_mp_aim_o;
+		fire_dir = m_mp_aim_d;
+		if (!fire_dir.square_magnitude()) // no aim received yet (test hooks): from the head, along the torso
+		{
+			fire_pos.set(Position().x, Position().y + 1.5f, Position().z);
+			fire_dir.setHP(-unaffected_r_torso.yaw, -unaffected_r_torso.pitch);
+		}
+		return;
+	}
 	SPickParam& pp = GetPick();
 
 	attachable_hud_item* item_0 = g_player_hud->attached_item(0);
