@@ -46,8 +46,10 @@ static xr_set<u16> s_mp_dead_avatars; // entity ids of avatars that are dead (re
 static struct mp_combat_stats_t { u32 fired, rate, bad, hit_npc, hit_av, hit_by_npc, hit_world, miss, kills_npc, kills_av, respawns, t; } s_cs;
 
 bool mp_avatar_add(u32 pid, Fvector v, Fvector* out, u32 node_hint = u32(-1));
-bool mp_avatar_move(u32 pid, Fvector v, Fvector* out);
+bool mp_avatar_move(u32 pid, Fvector v, Fvector* out, bool keep_y = false);
 void mp_avatar_remove(u32 pid);
+void mp_avatar_input(u16 eid, float model_yaw, float torso_yaw, float pitch, u16 mstate);
+static int s_mp_corrections;
 
 void xrServer::mp_AcceptRemote(IClient* CL)
 {
@@ -225,6 +227,22 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 				if (CSE_Abstract* ch = mp_active_child(s_mp_cands[i].first)) s_mp_cands.push_back(std::make_pair(ch, (int)MPC_CHILD));
 	}
 	const Fvector c = CL->mp_pos;
+	// a playing client gets its own avatar as a LOCAL | ASPLAYER object: the stock actor (camera, input, physics) runs on it there.
+	// The entity changes on respawn: destroy the old one, spawn the new one.
+	if (CL->mp_play && CL->mp_own_sent != CL->mp_avatar_eid && !CL->mp_dead_av)
+		if (CSE_Abstract* E = ID_to_entity(CL->mp_avatar_eid))
+		{
+			if (CL->mp_own_sent != 0xffff) mp_send_destroy(this, CL, CL->mp_own_sent);
+			const Flags16 save = E->s_flags;
+			E->s_flags.set(M_SPAWN_OBJECT_ASPLAYER, TRUE);
+			E->s_flags.set(M_SPAWN_UPDATE, FALSE);
+			NET_Packet P;
+			E->Spawn_Write(P, TRUE);
+			E->s_flags = save;
+			SendTo(CL->ID, P, net_flags(TRUE, TRUE));
+			CL->mp_own_sent = CL->mp_avatar_eid;
+			Msg("[mp] rep -> 0x%08x own actor id=%u bytes=%u", CL->ID.value(), E->ID, P.B.count);
+		}
 	const bool slow_tick = ((CL->mp_tick++ + CL->ID.value()) % u32(_max(1, g_mp_item_every))) == 0; // staggered per client: not every client pays the item pass in the same tick
 
 	// 1. destroy: gone from the world, no longer replicable (e.g. an item picked up) or out of range (with hysteresis).
@@ -508,6 +526,16 @@ static void mp_forget_avatar(u32 pid)
 	if (it != sim->m_avatars.end()) s_mp_dead_avatars.erase(it->second.id);
 }
 
+static void mp_send_correction(xrServer* S, xrClientData* X, u32 now)
+{
+	NET_Packet P;
+	P.w_begin(M_MP_CTRL);
+	P.w_vec3(X->mp_pos);
+	S->SendTo(X->ID, P, net_flags(TRUE, TRUE));
+	X->mp_corr_t = now;
+	Msg("[mp] client 0x%08x correction -> (%.2f,%.2f,%.2f) total=%d", X->ID.value(), X->mp_pos.x, X->mp_pos.y, X->mp_pos.z, ++s_mp_corrections);
+}
+
 // mp: one avatar per connected remote client: create on connect, apply (clamped) move requests, remove on disconnect.
 // Runs on the main thread, outside the client iteration lock (spawning broadcasts to clients).
 // mp: the scheduler spaces an object's updates by its distance to the camera (the worker's ghost actor), so NPCs 100+ m from the ghost but
@@ -587,6 +615,7 @@ void xrServer::mp_UpdateAvatars()
 			X->mp_dead_av = FALSE;
 			X->mp_health = 100.f;
 			X->mp_req_set = FALSE;
+			X->mp_budget = 0.f;
 			X->mp_has_avatar = FALSE;
 			if (mp_avatar_add(X->ID.value(), p, &X->mp_pos, ai().alife().graph().actor()->m_tNodeID))
 			{
@@ -637,24 +666,39 @@ void xrServer::mp_UpdateAvatars()
 		if (!X->mp_req_set) continue;
 		const Fvector req = X->mp_req;
 		X->mp_req_set = FALSE;
-		const float dt = _min(_max((now - X->mp_move_t) / 1000.f, 0.05f), 0.5f);
+		// a playing client's requests in flight when its actor was replaced (respawn) or right after a correction must not count against it
+		if (X->mp_in_set && X->mp_in_eid != X->mp_avatar_eid) continue;
+		if (X->mp_in_set) mp_avatar_input(X->mp_avatar_eid, X->mp_in_myaw, X->mp_in_tyaw, X->mp_in_pitch, X->mp_in_mstate);
+		const bool strike = !X->mp_play || now - X->mp_corr_t > 1000;
+		float dt = _min(_max((now - X->mp_move_t) / 1000.f, 0.05f), 0.5f);
 		Fvector d = {req.x - X->mp_pos.x, 0.f, req.z - X->mp_pos.z};
 		const float dist = d.magnitude();
 		if (!(dist == dist) || dist > g_mp_teleport_limit)
 		{
 			Msg("! [mp] client 0x%08x move rejected: %.1f m from avatar (limit %.0f)", X->ID.value(), dist, g_mp_teleport_limit);
-			mp_val_violation(X, VC_MOVE, "teleport: move request beyond the limit");
+			if (strike) mp_val_violation(X, VC_MOVE, "teleport: move request beyond the limit");
+			if (X->mp_play) mp_send_correction(this, X, now);
 			continue;
 		}
-		const float budget = g_mp_max_speed * dt;
-		if (dist > budget)
+		float budget = g_mp_max_speed * dt;
+		if (X->mp_in_set)
+		{
+			// a playing client sends ~25 Hz and the network bunches packets: accumulate the speed budget (up to 1 s of it) instead of per request
+			X->mp_budget = _min(X->mp_budget + g_mp_max_speed * _min((now - X->mp_move_t) / 1000.f, 1.f), g_mp_max_speed * 0.5f);
+			X->mp_move_t = now;
+			budget = X->mp_budget;
+		}
+		const bool clamped = dist > budget;
+		if (clamped)
 		{
 			Msg("[mp] client 0x%08x move clamped: asked %.1f m, allowed %.1f m (dt %.2f s)", X->ID.value(), dist, budget, dt);
-			if (dist > _max(3.f, 4.f * budget)) mp_val_violation(X, VC_MOVE, "speed: move request far beyond the allowed step"); // honest 6 m/s bots ask for 1.8 m at most (3 steps per tick); a tick stall is a rare single strike
+			if (strike && dist > _max(3.f, 4.f * budget)) mp_val_violation(X, VC_MOVE, "speed: move request far beyond the allowed step"); // honest 6 m/s bots ask for 1.8 m at most (3 steps per tick); a tick stall is a rare single strike
 			d.mul(budget / dist);
 		}
-		Fvector np = {X->mp_pos.x + d.x, X->mp_pos.y, X->mp_pos.z + d.z};
-		if (dist > 0.01f && mp_avatar_move(X->ID.value(), np, &X->mp_pos)) X->mp_move_t = now;
+		Fvector np = {X->mp_pos.x + d.x, X->mp_in_set ? req.y : X->mp_pos.y, X->mp_pos.z + d.z};
+		if (X->mp_in_set) X->mp_budget -= _min(dist, budget);
+		if ((dist > 0.01f || _abs(np.y - X->mp_pos.y) > 0.01f) && mp_avatar_move(X->ID.value(), np, &X->mp_pos, X->mp_in_set != 0)) X->mp_move_t = now;
+		if (clamped && X->mp_play) mp_send_correction(this, X, now);
 	}
 }
 

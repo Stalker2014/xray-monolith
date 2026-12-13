@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include <dinput.h>
+#include "../xrCore/mp_systime.h"
 #include "Actor.h"
 #include "Torch.h"
 #include "trade.h"
@@ -39,12 +40,13 @@
 #include "CustomOutfit.h"
 
 extern u32 hud_adj_mode;
+extern BOOL g_mp_dead;
 
 void CActor::IR_OnKeyboardPress(int cmd)
 {
 	if (hud_adj_mode && pInput->iGetAsyncKeyState(DIK_LSHIFT)) return;
 
-	if (Remote()) return;
+	if (Remote() || (MP_MIRROR() && g_mp_dead)) return;
 
 	if (IsTalking()) return;
 	if (m_input_external_handler && !m_input_external_handler->authorized(cmd)) return;
@@ -352,7 +354,7 @@ void CActor::IR_OnKeyboardHold(int cmd)
 {
 	if (hud_adj_mode && pInput->iGetAsyncKeyState(DIK_LSHIFT)) return;
 
-	if (Remote() || !g_Alive()) return;
+	if (Remote() || !g_Alive() || (MP_MIRROR() && g_mp_dead)) return;
 	if (m_input_external_handler && !m_input_external_handler->authorized(cmd)) return;
 	if (IsTalking()) return;
 

@@ -150,6 +150,14 @@ void CLevel::ClientReceive()
 				}
 			}
 			break;
+		case M_MP_CTRL:
+			{
+				extern void mp_play_correction(const Fvector&);
+				Fvector p;
+				P->r_vec3(p);
+				mp_play_correction(p);
+			}
+			break;
 		case M_MP_FX:
 			{
 				if (P->r_elapsed() < 2 + 12 + 12 + 1 + 2 + 4) break;

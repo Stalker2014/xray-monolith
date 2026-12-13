@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 #include <dinput.h>
 #include "../xrEngine/xr_ioconsole.h"
 #include "entity_alive.h"
@@ -165,6 +166,11 @@ void CLevel::IR_OnKeyboardPress(int key)
 	bool b_ui_exist = (!!CurrentGameUI());
 
 	EGameActions _curr = get_binded_action(key);
+
+	// mp: a playing client has no HUD/inventory yet, and the stock UI and key scripts behind the other actions need db.actor and alife:
+	// only movement, look and the menu / console / screenshot keys get through (remove with the UI step)
+	if (MP_MIRROR() && g_actor && !(_curr < kCAM_1 || _curr == kQUIT || _curr == kCONSOLE || _curr == kSCREENSHOT || _curr == kPAUSE))
+		return;
 
     if (_curr == kEDITOR)
     {

@@ -1,4 +1,5 @@
 #include "pch_script.h"
+#include "../xrCore/mp_systime.h"
 #include "UIGameCustom.h"
 #include "UIGameSP.h"
 #include "level.h"
@@ -77,7 +78,7 @@ void CUIGameCustom::OnFrame()
 	}
 	Window->Update();
 	//update windows
-	if (GameIndicatorsShown() && psHUD_Flags.is(HUD_DRAW | HUD_DRAW_RT))
+	if (GameIndicatorsShown() && psHUD_Flags.is(HUD_DRAW | HUD_DRAW_RT) && !MP_MIRROR()) // mp: the stock HUD reads alife/db.actor from Lua; HUD work is a later step
 		UIMainIngameWnd->Update();
 	m_pMessagesWnd->Update();
 }
@@ -103,7 +104,7 @@ void CUIGameCustom::Render()
 					item->render_item_ui();
 			}
 		}
-		if (GameIndicatorsShown() && psHUD_Flags.is(HUD_DRAW | HUD_DRAW_RT))
+		if (GameIndicatorsShown() && psHUD_Flags.is(HUD_DRAW | HUD_DRAW_RT) && !MP_MIRROR()) // mp: the stock HUD reads alife/db.actor from Lua; HUD work is a later step
 			UIMainIngameWnd->Draw();
 	}
 	m_pMessagesWnd->Draw();

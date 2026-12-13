@@ -2070,11 +2070,24 @@ void CActor::mp_puppet_update(u32 DT)
 	Fvector& prev = s_prev[ID()];
 	Fvector d = {NET_Last.p_pos.x - prev.x, 0.f, NET_Last.p_pos.z - prev.z};
 	const float dt = _max(float(DT) / 1000.f, 0.001f), speed = prev.magnitude() > 0.f ? d.magnitude() / dt : 0.f;
-	if (speed > 0.5f) r_model_yaw = atan2f(d.x, d.z);
 	prev = NET_Last.p_pos;
-	mstate_real = mstate_wishful = speed > 6.f ? (mcFwd | mcAccel) : speed > 0.5f ? mcFwd : 0;
+	// a playing client's avatar carries its input state (model yaw, torso angles, mstate); scripted ones (mp_goto, bots) do not,
+	// so their walk animation and heading are inferred from the interpolated speed
+	const u32 in = NET.back().mstate & (mcAnyMove | mcCrouch | mcAccel | mcSprint | mcJump | mcFall | mcLanding | mcLanding2 | mcLookout);
+	if (in || speed <= 0.5f)
+	{
+		mstate_real = mstate_wishful = in;
+		r_model_yaw = angle_normalize(NET.back().o_model);
+	}
+	else
+	{
+		mstate_real = mstate_wishful = speed > 6.f ? (mcFwd | mcAccel) : mcFwd;
+		r_model_yaw = atan2f(-d.x, d.z);
+	}
+	r_torso.yaw = unaffected_r_torso.yaw = NET.back().o_torso.yaw;
+	r_torso.pitch = unaffected_r_torso.pitch = NET.back().o_torso.pitch;
 	Fmatrix M;
-	M.rotateY(r_model_yaw);
+	M.rotateY(-r_model_yaw); // the stock actor's sign (CActor::g_Orientate)
 	M.c = NET_Last.p_pos;
 	XFORM().set(M);
 	if (character_physics_support()->movement()->CharacterExist())
@@ -2087,7 +2100,7 @@ void CActor::mp_puppet_update(u32 DT)
 	if (Device.dwTimeGlobal - s_log_t[ID()] >= 1000)
 	{
 		s_log_t[ID()] = Device.dwTimeGlobal;
-		Msg("[mp] cl avatar id=%u pos=(%.2f,%.2f,%.2f) speed=%.1f yaw=%.2f net_queue=%u delay=%u newest_age=%u", ID(), NET_Last.p_pos.x, NET_Last.p_pos.y, NET_Last.p_pos.z, speed, r_model_yaw, (u32)NET.size(), g_mp_interp_delay, Level().timeServer() - NET.back().dwTimeStamp);
+		Msg("[mp] cl avatar id=%u mstate=0x%x pos=(%.2f,%.2f,%.2f) speed=%.1f yaw=%.2f net_queue=%u delay=%u newest_age=%u", ID(), mstate_real, NET_Last.p_pos.x, NET_Last.p_pos.y, NET_Last.p_pos.z, speed, r_model_yaw, (u32)NET.size(), g_mp_interp_delay, Level().timeServer() - NET.back().dwTimeStamp);
 	}
 	inherited::shedule_Update(DT);
 }

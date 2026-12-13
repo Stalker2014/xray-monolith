@@ -96,6 +96,7 @@ enum
 	M_MP_FIRE, // mp: mirror -> worker: fire request (docs/protocol.md 13.5)
 	M_MP_FX, // mp: worker -> mirror: shot feedback (docs/protocol.md 13.5)
 	M_MP_TRADE, // mp: both ways: npc and player trade (docs/protocol.md 13.11)
+	M_MP_CTRL, // mp: client -> worker: 'I play' (send my own actor); worker -> client: vec3 position correction (13.12)
 
 	MSG_FORCEDWORD = u32(-1)
 };

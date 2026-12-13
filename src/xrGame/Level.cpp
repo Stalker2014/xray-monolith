@@ -1027,10 +1027,15 @@ void CLevel::OnFrame()
 		extern Fvector g_mp_avatar_pos, g_mp_goal; extern BOOL g_mp_avatar_known, g_mp_goal_set; extern float g_mp_walk_speed;
 		extern void mp_send_move(const Fvector&);
 		Fvector at = g_mp_avatar_pos; BOOL have = g_mp_avatar_known;
+		extern bool mp_playing();
+		extern BOOL psLua_ParallelGC;
+		extern bool mp_play_frame();
+		const bool own_actor = mp_playing() && mp_play_frame();
+		psLua_ParallelGC = FALSE; // mp: a mirror renders script-driven things (own actor: HUD, hands) while the parallel GC would run: heap corruption
 		{
 			// 10 Hz walk: request a step from the authoritative position toward the goal; the worker clamps and echoes
 			static u32 s_move_t = 0;
-			if (g_mp_goal_set && g_mp_avatar_known && Device.dwTimeGlobal - s_move_t >= 100)
+			if (!own_actor && g_mp_goal_set && g_mp_avatar_known && Device.dwTimeGlobal - s_move_t >= 100) // scripted walk: -mp_spectate
 			{
 				s_move_t = Device.dwTimeGlobal;
 				Fvector d = {g_mp_goal.x - g_mp_avatar_pos.x, 0.f, g_mp_goal.z - g_mp_avatar_pos.z};
@@ -1077,7 +1082,8 @@ void CLevel::OnFrame()
 				pos = fo->Position(); pos.add(g_mp_cam);
 				dir.sub(Fvector(fo->Position()).add(Fvector().set(0, 1.0f, 0)), pos); dir.normalize();
 			}
-		Cameras().Update(pos, dir, nrm, 70.f, 1.f, 400.f, CCameraBase::flPositionRigid | CCameraBase::flDirectionRigid);
+		if (!own_actor) // our own actor runs the stock first-person camera
+			Cameras().Update(pos, dir, nrm, 70.f, 1.f, 400.f, CCameraBase::flPositionRigid | CCameraBase::flDirectionRigid);
 		// mp: no Lua weather manager on a mirror, so the environment has no weather cycle (uniform fog colour). Pick one.
 		if (g_pGamePersistent && !g_pGamePersistent->Environment().GetWeather().size() && !g_pGamePersistent->Environment().WeatherCycles.empty())
 		{

@@ -64,7 +64,16 @@ public:
 	Fvector mp_req;
 	u32 mp_move_t;
 	u32 mp_log_t;
-	u16 mp_avatar_eid; // entity id of this client's own avatar (never replicated back to it)
+	u16 mp_avatar_eid; // entity id of this client's own avatar (replicated back only to a playing client, as its local actor)
+	// mp: playable client (docs/protocol.md 13.12). Set by the net thread, consumed on the main thread like mp_req.
+	BOOL mp_play; // sent M_MP_CTRL: wants its own actor spawned and corrections
+	u16 mp_own_sent; // entity id of the own actor this client was sent (0xffff none)
+	BOOL mp_in_set; // mp_req came with input state (yaw, pitch, mstate)
+	float mp_in_myaw, mp_in_tyaw, mp_in_pitch;
+	u16 mp_in_mstate;
+	u16 mp_in_eid; // actor entity the input state belongs to: input of a dead / replaced actor is ignored
+	u32 mp_corr_t; // time of the last correction: requests in flight around it are not strikes
+	float mp_budget; // metres the avatar may still move (token bucket, playing clients)
 	u32 mp_tick; // replication tick counter (slow classes send updates every Nth tick)
 	xr_set<u16> mp_dead; // known creatures that were already sent GE_DIE
 	// mp combat (docs/protocol.md 13.5). The queue is filled by the net thread (OnMessage), drained on the main thread.

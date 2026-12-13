@@ -299,6 +299,18 @@ extern BOOL g_SV_Disable_Auth_Check;
 void CLevel::Send(NET_Packet& P, u32 dwFlags, u32 dwTimeout)
 {
 	if (IsDemoPlayStarted() || IsDemoPlayFinished()) return;
+	// mp: a client's own actor runs stock code that raises events and spawns; the worker refuses them (strikes, then a kick).
+	// Walk/look needs none of them; the inventory and weapon steps will let theirs through here.
+	if (MP_MIRROR() && P.B.count >= 2)
+	{
+		const u16 type = *(u16*)P.B.data;
+		if (type == M_EVENT || type == M_EVENT_PACK || type == M_SPAWN || type == M_UPDATE)
+		{
+			static u32 n = 0;
+			if (n++ < 20) Msg("[mp] cl not sent: message %u (event type %u)", u32(type), type == M_EVENT && P.B.count >= 8 ? u32(*(u16*)(P.B.data + 6)) : 0u);
+			return;
+		}
+	}
 	// optimize the case when server located in our memory
 	if (psNET_direct_connect)
 	{

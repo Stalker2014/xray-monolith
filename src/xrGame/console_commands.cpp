@@ -37,6 +37,9 @@
 #include "mt_config.h"
 #include "ui/UIOptConCom.h"
 #include "UIGameSP.h"
+#include "CharacterPhysicsSupport.h"
+#include "xr_level_controller.h"
+#include "ActorCondition.h"
 #include "ui/UIActorMenu.h"
 #include "../xrSound/Sound.h"
 #include "ui/UIStatic.h"
@@ -723,7 +726,7 @@ bool mp_avatar_add(u32 pid, Fvector v, Fvector* out, u32 node_hint)
 	return true;
 }
 
-bool mp_avatar_move(u32 pid, Fvector v, Fvector* out)
+bool mp_avatar_move(u32 pid, Fvector v, Fvector* out, bool keep_y = false)
 {
 	CALifeSimulator* sim = const_cast<CALifeSimulator*>(ai().get_alife());
 	if (!sim) return false;
@@ -732,7 +735,9 @@ bool mp_avatar_move(u32 pid, Fvector v, Fvector* out)
 	CSE_ALifeDynamicObject* obj = ai().alife().objects().object(it->second.id, true);
 	// current node as the search start: with u32(-1) every move takes the full-level linear search (4-12 ms each, ~150 ms/tick with 20 clients)
 	u32 lvid = ai().level_graph().vertex(obj ? obj->m_tNodeID : u32(-1), v);
-	v.y = ai().level_graph().vertex_plane_y(lvid, v.x, v.z) + 0.2f;
+	const float plane = ai().level_graph().vertex_plane_y(lvid, v.x, v.z);
+	// ponytail: a playing client's own height (stairs, jumps) is kept within 20 m of the AI map (the map node under a bridge or above a cellar can be another floor); no geometry check
+	if (!keep_y || !_valid(v.y) || _abs(v.y - plane) > 20.f) v.y = plane + 0.2f;
 	it->second.pos = v;
 	if (obj)
 	{
@@ -744,6 +749,19 @@ bool mp_avatar_move(u32 pid, Fvector v, Fvector* out)
 	mp_place_avatar_client(it->second.id, v);
 	if (out) *out = v;
 	return true;
+}
+
+// mp: input state of a playing client onto its avatar (entity and online actor), so the replicated update carries it to the others
+void mp_avatar_input(u16 eid, float model_yaw, float torso_yaw, float pitch, u16 mstate)
+{
+	if (CSE_ALifeCreatureActor* e = smart_cast<CSE_ALifeCreatureActor*>(ai().alife().objects().object(eid, true)))
+	{
+		e->o_model = model_yaw;
+		e->o_torso.yaw = torso_yaw;
+		e->o_torso.pitch = pitch;
+		e->mstate = mstate;
+	}
+	if (CActor* a = smart_cast<CActor*>(Level().Objects.net_Find(eid))) a->mp_input_set(model_yaw, torso_yaw, pitch, mstate);
 }
 
 void mp_avatar_remove(u32 pid)
@@ -835,6 +853,112 @@ public:
 	}
 };
 
+
+// mp playable client (docs/protocol.md 13.12). A mirror plays (own local CActor, stock input, camera and physics) unless started
+// with -mp_spectate. The worker only corrects the position when it rejects or clamps a move.
+extern CActor* g_actor;
+extern float g_mp_health;
+extern BOOL g_mp_dead;
+bool mp_playing()
+{
+	static const bool spectate = !!strstr(Core.Params, "-mp_spectate");
+	return MP_MIRROR() && !spectate;
+}
+struct mp_key_t { int dik; u32 ms, end, frames; };
+static xr_vector<mp_key_t> s_mp_keys; // injected by mp_key: the same CLevel::IR_OnKeyboard* calls a real key makes
+static u32 s_mp_corrections = 0;
+
+void mp_play_correction(const Fvector& p)
+{
+	if (!g_actor || !g_actor->Local()) return;
+	Msg("[mp] cl correction %.2f,%.2f,%.2f -> %.2f,%.2f,%.2f count=%u", VPUSH(g_actor->Position()), VPUSH(p), ++s_mp_corrections);
+	g_actor->XFORM().c = p;
+	CPHMovementControl* m = g_actor->character_physics_support()->movement();
+	if (m->CharacterExist())
+	{
+		m->SetPosition(p);
+		m->SetVelocity(0.f, 0.f, 0.f);
+	}
+}
+
+// once per frame on a playing mirror; true when our own actor exists (it drives the camera)
+bool mp_play_frame()
+{
+	const u32 now = Device.dwTimeGlobal;
+	for (auto it = s_mp_keys.begin(); it != s_mp_keys.end();)
+	{
+		if (!it->end) { it->end = now + it->ms; Level().IR_OnKeyboardPress(it->dik); }
+		else if (now < it->end) { Level().IR_OnKeyboardHold(it->dik); ++it->frames; }
+		else { Level().IR_OnKeyboardRelease(it->dik); Msg("[mp] cl key released after %u frames, t=%u", it->frames, now); it = s_mp_keys.erase(it); continue; }
+		++it;
+	}
+	static u32 s_send_t = 0, s_log_t = 0;
+	if (!g_actor || !g_actor->Local())
+	{
+		if (g_mp_avatar_known && now - s_send_t >= 1000) // the worker knows our avatar: ask for it (idempotent)
+		{
+			s_send_t = now;
+			NET_Packet P;
+			P.w_begin(M_MP_CTRL);
+			Level().Send(P, net_flags(TRUE, TRUE));
+			Level().Flush_Send_Buffer();
+		}
+		return false;
+	}
+	// health is the worker's; keep the local actor alive (death and respawn are driven by the worker)
+	g_actor->SetfHealth(_max(g_mp_health, 1.f) / 100.f);
+	g_actor->conditions().ClearWounds();
+	if (!g_mp_dead && now - s_send_t >= 40)
+	{
+		s_send_t = now;
+		float myaw, tyaw, pitch; u16 ms;
+		g_actor->mp_input_get(myaw, tyaw, pitch, ms);
+		NET_Packet P;
+		P.w_begin(M_MP_MOVE);
+		P.w_vec3(g_actor->Position());
+		P.w_float(myaw);
+		P.w_float(tyaw);
+		P.w_float(pitch);
+		P.w_u16(ms);
+		P.w_u16(g_actor->ID());
+		Level().Send(P, net_flags(FALSE, TRUE)); // unreliable: the next one supersedes it
+		Level().Flush_Send_Buffer();
+		if (now - s_log_t >= 500)
+		{
+			s_log_t = now;
+			const Fvector& p = g_actor->Position();
+			Msg("[mp] cl play t=%u f=%u power=%.3f gametime=%u tf=%.0f id=%u pos=(%.2f,%.2f,%.2f) server=(%.2f,%.2f,%.2f) yaw=%.2f pitch=%.2f mstate=0x%x corrections=%u",
+			    now, Device.dwFrame, g_actor->conditions().GetPower(), u32(Level().GetGameTime()), Level().GetGameTimeFactor(), g_actor->ID(), VPUSH(p), VPUSH(g_mp_avatar_pos), tyaw, pitch, ms, s_mp_corrections);
+		}
+	}
+	return true;
+}
+
+// test hooks: mp_key <action name, e.g. forward jump crouch sprint_toggle> <ms> ; mp_look <dx> <dy> (mouse deltas)
+class CCC_MpInput : public IConsole_Command
+{
+	int m_mode; // 0 key, 1 look
+public:
+	CCC_MpInput(LPCSTR N, int mode) : IConsole_Command(N), m_mode(mode) {}
+	virtual void Execute(LPCSTR args)
+	{
+		if (!mp_playing()) { Log("!mp input: playing client only"); return; }
+		if (m_mode == 1)
+		{
+			int dx = 0, dy = 0;
+			// straight to the actor: CLevel::IR_OnMouseMove also warps the OS cursor
+			if (sscanf(args, "%d %d", &dx, &dy) == 2 && g_actor) g_actor->IR_OnMouseMove(dx, dy);
+			return;
+		}
+		char name[32] = ""; u32 ms = 0;
+		sscanf(args, "%31s %u", name, &ms);
+		const EGameActions a = action_name_to_id(name);
+		const int dik = a == kNOTBINDED ? 0 : get_action_dik(a, 0);
+		if (!dik) { Log("!usage: mp_key <bound action> <ms>"); return; }
+		s_mp_keys.push_back({dik, ms, 0, 0});
+		Msg("[mp] cl key %s %u ms", name, ms);
+	}
+};
 
 // mp mirror combat (docs/protocol.md 13.5). mp_fire_at x y z [count] [section] / mp_fire_obj <object id> [count] [section]:
 // shoot from the avatar's eye (g_mp_avatar_pos + 1.6 m up) at a point / at a replicated object; count shots 150 ms apart (Level.cpp).
@@ -3007,6 +3131,8 @@ void CCC_RegisterCommands()
 	CMD2(CCC_MpMove, "mp_stop", 2);
 	CMD2(CCC_MpFire, "mp_fire_at", 0);
 	CMD2(CCC_MpFire, "mp_fire_obj", 1);
+	CMD2(CCC_MpInput, "mp_key", 0);
+	CMD2(CCC_MpInput, "mp_look", 1);
 #if !MP_CLIENT_BUILD // server-only (split client build): see docs/research/phase2.5-split-findings.md
 	CMD4(CCC_Integer, "mp_fire_log", &g_mp_fire_log, 0, 1);
 	CMD4(CCC_Float, "mp_respawn_s", &g_mp_respawn_s, 0.5f, 600.f);

@@ -554,6 +554,7 @@ struct playing_pred
 
 void CActor::Hit(SHit* pHDS)
 {
+	if (MP_MIRROR()) return; // mp: health and damage are the worker's (M_MP_AVATAR), a local fall or anomaly must not kill the client actor
 	bool b_initiated = pHDS->aim_bullet; // physics strike by poltergeist
 
 	pHDS->aim_bullet = false;
@@ -1303,7 +1304,7 @@ void CActor::UpdateCL()
 		m_bPickupMode = false;
 
 	//Discord
-	if (psDeviceFlags2.test(rsDiscord))
+	if (psDeviceFlags2.test(rsDiscord) && !MP_MIRROR()) // mp: reads alife/db.actor from Lua
 	{
 		//God
 		bool isGodmode = psActorFlags.test(AF_GODMODE);
@@ -1408,7 +1409,7 @@ void CActor::UpdateCL()
 	//g_pGamePersistent->actor_data.helmet = !GetOutfit()->bIsHelmetAvaliable || inventory().ItemFromSlot(HELMET_SLOT) ? 1 : 0;
 
 	// Update environment radiation value if hud is not shown
-	if (!psHUD_Flags.test(HUD_DRAW))
+	if (!psHUD_Flags.test(HUD_DRAW) && !MP_MIRROR()) // mp: the HUD states read alife from Lua
 		CurrentGameUI()->UIMainIngameWnd->get_hud_states()->UpdateZones();
 }
 
@@ -2265,9 +2266,10 @@ void CActor::renderable_Render()
 	// mp: a replicated avatar is somebody else's body. The first-person legs/shadow path below creates models and calls Lua
 	// (player_legs_controller__OnCreateLegs) from the render phase, which runs concurrently with the parallel Lua GC thread
 	// (CLevel::LuaGC): that corrupted the Lua heap and crashed the mirror in gc_traverse_* after avatar respawns.
-	if (MP_MIRROR() && Remote())
+	// (our own local actor takes it too: the legs/shadow path below is the same hazard, and it is skipped for it as well)
+	if (MP_MIRROR())
 	{
-		inherited::renderable_Render();
+		if (Remote()) inherited::renderable_Render();
 		CInventoryOwner::renderable_Render();
 		return;
 	}

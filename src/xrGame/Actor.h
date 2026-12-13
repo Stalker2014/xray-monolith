@@ -309,6 +309,22 @@ protected:
 
 public:
 	SActorMotions* m_anims;
+public:
+	// mp: the input state that travels in M_MP_MOVE (the playing client reads it, the worker writes it onto the avatar)
+	void mp_input_get(float& model_yaw, float& torso_yaw, float& pitch, u16& mstate) const
+	{
+		model_yaw = r_model_yaw;
+		torso_yaw = unaffected_r_torso.yaw;
+		pitch = unaffected_r_torso.pitch;
+		mstate = u16(mstate_real & 0xffff);
+	}
+	void mp_input_set(float model_yaw, float torso_yaw, float pitch, u16 mstate)
+	{
+		r_model_yaw = r_model_yaw_dest = model_yaw;
+		r_torso.yaw = unaffected_r_torso.yaw = torso_yaw;
+		r_torso.pitch = unaffected_r_torso.pitch = pitch;
+		mstate_real = mstate_wishful = mstate;
+	}
 #ifdef ENABLE_CAR
 	SActorVehicleAnims* m_vehicle_anims;
 #endif
