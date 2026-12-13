@@ -2275,7 +2275,8 @@ void CActor::renderable_Render(IDSGraphManager* DM)
 	if (MP_MIRROR())
 	{
 		if (Remote()) inherited::renderable_Render();
-		CInventoryOwner::renderable_Render();
+		// our own first person: the HUD draws the weapon, drawing the held world model too shows two guns
+		if (Remote() || cam_active != eacFirstEye) CInventoryOwner::renderable_Render();
 		return;
 	}
 
