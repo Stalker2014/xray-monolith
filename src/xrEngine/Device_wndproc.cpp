@@ -5,6 +5,13 @@ bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 {
 	switch (uMsg)
 	{
+	case WM_WINDOWPOSCHANGING: // mp: whoever moves or restyles the hidden window (we, DXGI): it is never shown and never activated. Even a message-only window can take the focus
+		if (g_mp_headless)
+		{
+			WINDOWPOS* wp = (WINDOWPOS*)lParam;
+			wp->flags = (wp->flags & ~SWP_SHOWWINDOW) | SWP_NOACTIVATE | SWP_NOZORDER;
+		}
+		break;
 	case WM_SYSKEYDOWN:
 		{
 			return true;

@@ -16,6 +16,8 @@
 #include "Inventory.h"
 #include "Weapon.h"
 #include "inventory_item.h"
+#include "InventoryBox.h"
+#include "script_engine.h"
 #include "InventoryOwner.h"
 #include "game_sv_base.h"
 #include "ai_space.h"
@@ -119,10 +121,10 @@ bool mp_val_gate(xrServer*, xrClientData* CL, u16 type)
 void mp_val_queue_event(xrClientData* CL, u16 type, NET_Packet& P)
 {
 	const u32 n = P.r_elapsed();
-	if (n < (type == M_EVENT ? 8u : 3u) || n > 256) { mp_val_violation(CL, VC_PACKET, "event of bad size"); return; }
+	if (n < (type == M_EVENT ? 8u : type == M_MP_USE ? 2u : 3u) || n > 256) { mp_val_violation(CL, VC_PACKET, "event of bad size"); return; }
 	xrCriticalSection::raii g(&s_cs);
 	VS& v = s_vs[CL->ID.value()];
-	if (v.q.size() >= 32) { ++s_cnt[VC_PACKET][0]; return; } // flood: drop (a strike would let a spoofed-address flood kick an honest client)
+	if (v.q.size() >= 512) { ++s_cnt[VC_PACKET][0]; return; } // flood: drop (a strike would let a spoofed-address flood kick an honest client). "Take all" is two events per item
 	xr_vector<u8> b(n);
 	P.r(b.data(), n);
 	v.q.push_back({type, std::move(b), Device.dwTimeGlobal});
@@ -138,26 +140,30 @@ static CInventoryItem* online_item(u16 id)
 	return o && !o->getDestroy() ? smart_cast<CInventoryItem*>(o) : nullptr;
 }
 
-static const char* check_container(xrServer* S, u16 av, CActor* A, u16 dest, bool taking)
+// A refusal an honest client runs into (somebody else was faster, the box closed, it moved away): refused, but no strike.
+static const int RACE = -1;
+
+static const char* check_container(xrServer* S, CActor* A, u16 dest, bool taking, int& cat)
 {
 	CSE_Abstract* e = S->game->get_entity_from_eid(dest);
 	if (!e) return why("container %u does not exist", (u32)dest);
 	CObject* co = Level().Objects.net_Find(dest);
-	if (!co || co->Position().distance_to(A->Position()) > g_mp_pickup_range + 1.f) return why("container %u out of range", (u32)dest);
+	if (!co || co->Position().distance_to(A->Position()) > g_mp_pickup_range + 1.f) { cat = RACE; return why("container %u out of range", (u32)dest); }
 	if (CSE_ALifeInventoryBox* box = smart_cast<CSE_ALifeInventoryBox*>(e))
 	{
+		cat = RACE;
 		if (box->m_closed || (taking && !box->m_can_take)) return why("container %u is closed", (u32)dest);
 		return nullptr;
 	}
 	CSE_ALifeCreatureAbstract* cr = smart_cast<CSE_ALifeCreatureAbstract*>(e);
 	CSE_ALifeTraderAbstract* tr = smart_cast<CSE_ALifeTraderAbstract*>(e);
-	if (cr && tr && !cr->g_Alive() && taking)
+	if (cr && tr && !cr->g_Alive())
 	{
 		if (mp_is_avatar(dest)) return why("other player's corpse container");
-		if (tr->m_deadbody_closed || !tr->m_deadbody_can_take) return why("corpse %u is closed", (u32)dest);
+		cat = RACE;
+		if (tr->m_deadbody_closed || (taking && !tr->m_deadbody_can_take)) return why("corpse %u is closed", (u32)dest);
 		return nullptr;
 	}
-	(void)av;
 	return why("entity %u is not an open container (other player or npc inventory)", (u32)dest);
 }
 
@@ -167,8 +173,8 @@ static const char* check_event(xrServer* S, u16 av, u16 ev, u16 dest, NET_Packet
 	cat = VC_PERM;
 	if (!S->game) return "no game";
 	CActor* A = av_actor(av);
-	if (!A) return "avatar is not online";
-	if (!A->g_Alive()) return "avatar is dead";
+	if (!A || !A->g_Alive()) { cat = RACE; return A ? "avatar is dead" : "avatar is not online"; }
+	const char* r;
 	switch (ev)
 	{
 	case GE_INV_ACTION:
@@ -186,25 +192,24 @@ static const char* check_event(xrServer* S, u16 av, u16 ev, u16 dest, NET_Packet
 			auto item_pos = [](CInventoryItem* i) -> Fvector { CObject* o = &i->object(); return o->H_Parent() ? o->H_Parent()->Position() : o->Position(); };
 			if (P.r_elapsed() < 2) return "short packet";
 			const u16 item = P.r_u16();
+			if (dest != av)
+			{
+				if ((r = check_container(S, A, dest, false, cat))) return r; // putting an item into a container
+				if (!(smart_cast<CSE_ALifeInventoryBox*>(S->game->get_entity_from_eid(dest)))) return "can only put items into a box";
+			}
 			CSE_Abstract* ie = S->game->get_entity_from_eid(item);
+			if (ie && ie->ID_Parent != 0xffff && ie->ID_Parent != av && mp_player_of(item) != MP_NO_PLAYER) return "item belongs to another player";
+			cat = RACE;
 			if (!ie || !smart_cast<CSE_ALifeInventoryItem*>(ie)) return why("item %u does not exist", (u32)item);
 			CInventoryItem* ii = online_item(item);
 			if (!ii) return why("item %u is not online", (u32)item);
 			if (ie->ID_Parent != 0xffff)
 			{
-				if (ie->ID_Parent == av) return "item is already in your inventory";
-				const u16 owner = mp_player_of(item);
-				return owner != MP_NO_PLAYER ? "item belongs to another player" : "item is held by another entity";
+				return ie->ID_Parent == av ? "item is already in your inventory" : "item is held by another entity";
 			}
 			if (!ii->CanTake()) return "item cannot be taken";
-			if (dest != av)
-			{
-				if (const char* r = check_container(S, av, A, dest, false)) return r; // putting an item into a container
-				if (!(smart_cast<CSE_ALifeInventoryBox*>(S->game->get_entity_from_eid(dest)))) return "can only put items into a box";
-				if (item_pos(ii).distance_to(A->Position()) > g_mp_pickup_range) return "item out of range";
-				return nullptr;
-			}
 			if (item_pos(ii).distance_to(A->Position()) > g_mp_pickup_range) return "item out of range";
+			if (dest != av) return nullptr;
 			if (A->inventory().TotalWeight() + ii->Weight() > A->MaxCarryWeight() * g_mp_weight_factor) return "overweight";
 			return nullptr;
 		}
@@ -214,9 +219,12 @@ static const char* check_event(xrServer* S, u16 av, u16 ev, u16 dest, NET_Packet
 			if (P.r_elapsed() < 2) return "short packet";
 			const u16 item = P.r_u16();
 			CSE_Abstract* ie = S->game->get_entity_from_eid(item);
+			if (dest != av && (r = mp_is_avatar(dest) ? "item belongs to another player" : check_container(S, A, dest, true, cat))) return r;
+			cat = RACE;
 			if (!ie || !smart_cast<CSE_ALifeInventoryItem*>(ie)) return why("item %u does not exist", (u32)item);
 			if (ie->ID_Parent == 0xffff) return "item has no owner";
 			if (ie->ID_Parent != dest) return "item is not in that container";
+			cat = VC_PERM;
 			if (P.r_elapsed() >= 1)
 			{
 				if (P.r_u8() != 0) return "destroy flag not allowed";
@@ -226,9 +234,7 @@ static const char* check_event(xrServer* S, u16 av, u16 ev, u16 dest, NET_Packet
 					if (!(d.x == d.x && d.y == d.y && d.z == d.z) || d.distance_to(A->Position()) > g_mp_pickup_range) return "drop position out of range";
 				}
 			}
-			if (dest == av) return nullptr;
-			if (mp_is_avatar(dest)) return "item belongs to another player";
-			return check_container(S, av, A, dest, true);
+			return nullptr;
 		}
 	case GEG_PLAYER_ITEM2SLOT:
 	case GEG_PLAYER_ITEM2BELT:
@@ -238,13 +244,15 @@ static const char* check_event(xrServer* S, u16 av, u16 ev, u16 dest, NET_Packet
 			if (P.r_elapsed() < 2) return "short packet";
 			const u16 item = P.r_u16();
 			CSE_Abstract* ie = S->game->get_entity_from_eid(item);
-			if (!ie || ie->ID_Parent != av || dest != av) return "item is not in your inventory";
-			if (!online_item(item)) return "item is not online";
+			if (dest != av) return "not your inventory";
+			if (!ie || ie->ID_Parent != av || !online_item(item)) { cat = RACE; return "item is not in your inventory"; }
 			if (ev == GEG_PLAYER_ITEM2SLOT)
 			{
 				if (P.r_elapsed() < 2) return "short packet";
 				const u16 slot = P.r_u16();
-				if (slot == 0xffff || slot > A->inventory().LastSlot()) return "bad slot";
+				// what the inventory screen offers (slot_cell in ui_inventory.script): the item's own slot, a pistol or knife place for a sidearm, the second gun
+				const u16 base = online_item(item)->BaseSlot();
+				if (slot > A->inventory().LastSlot() || (slot != base && !(base == INV_SLOT_2 && (slot == KNIFE_SLOT || slot == INV_SLOT_3)) && !(base == INV_SLOT_3 && slot == INV_SLOT_2))) return "bad slot";
 			}
 			return nullptr;
 		}
@@ -301,9 +309,15 @@ static const char* run_event(xrServer* S, u16 av, xrClientData* CL, NET_Packet& 
 	{
 		++s_ev_rej;
 		Msg("! [mp] inventory event %u dest=%u from avatar %u rejected: %s", (u32)ev, (u32)dest, (u32)av, r);
-		if (CL) mp_val_violation(CL, cat, r);
-		return r;
+		if (CL && cat != RACE) mp_val_violation(CL, cat, r);
 	}
+	if (CL && ev >= GEG_PLAYER_ITEM2SLOT && ev <= GEG_PLAYER_ITEM_EAT) // the client has already done it: tell it how the item ended up (13.18)
+	{
+		const u16 item = *(const u16*)(P.B.data + mark + 8);
+		auto h = CL->mp_held.find(item);
+		if (h != CL->mp_held.end()) h->second.asked = Device.dwTimeGlobal;
+	}
+	if (r) return r;
 	P.r_seek(mark);
 	IClient* sv = S->GetServerClient();
 	if (!sv) return "no server client";
@@ -335,6 +349,65 @@ static bool hold_press(u16 av, const VS::Q& b)
 	return w->IsPending() || last_shot || mode;
 }
 
+static void send_pair(xrServer* S, u16 from, u16 to, u16 item);
+
+// GE_TRADE_SELL + GE_TRADE_BUY of one item, what CScriptGameObject::TransferItem sends to move it between the player and an open container. Checked as
+// one request: a sale whose other half is refused would leave the item lying in the air.
+static void run_transfer(xrServer* S, xrClientData* CL, u16 from, u16 to, u16 item)
+{
+	const u16 av = CL->mp_avatar_eid;
+	int cat = VC_PERM;
+	CActor* A = av_actor(av);
+	const char* r = nullptr;
+	if (!A || !A->g_Alive()) { cat = RACE; r = "avatar is not online or dead"; }
+	else if ((from == av) == (to == av)) r = "transfer not between you and a container";
+	else if (!(r = check_container(S, A, from == av ? to : from, from != av, cat)))
+	{
+		cat = RACE;
+		CSE_Abstract* ie = S->game->get_entity_from_eid(item);
+		CInventoryItem* ii = online_item(item);
+		if (!ie || !ii || ie->ID_Parent != from) r = "item is not in that container";
+		else
+		{
+			CInventoryOwner* o = smart_cast<CInventoryOwner*>(Level().Objects.net_Find(to)); // null: a box
+			if (o && o->inventory().TotalWeight() + ii->Weight() > o->MaxCarryWeight() * (to == av ? g_mp_weight_factor : 1.f)) r = "overweight";
+		}
+	}
+	if (r)
+	{
+		++s_ev_rej;
+		Msg("! [mp] transfer of %u from %u to %u by avatar %u rejected: %s", (u32)item, (u32)from, (u32)to, (u32)av, r);
+		if (cat != RACE) mp_val_violation(CL, cat, r);
+		return;
+	}
+	++s_ev_ok;
+	Msg("[mp] sv avatar %u moves item %u from %u to %u", (u32)av, (u32)item, (u32)from, (u32)to);
+	send_pair(S, from, to, item);
+}
+
+// M_MP_USE: the player opens a box or a corpse. The stock use callback runs here (stashes put their items in, first use of a corpse); from the next
+// replication pass on the client gets what is in it (MPC_OPEN).
+static void run_use(xrServer* S, xrClientData* CL, NET_Packet& P)
+{
+	const u16 id = P.r_u16(), av = CL->mp_avatar_eid;
+	int cat = VC_PERM;
+	CActor* A = av_actor(av);
+	const char* r = A && A->g_Alive() ? check_container(S, A, id, false, cat) : "avatar is not online or dead";
+	if (r)
+	{
+		Msg("! [mp] use of %u by avatar %u rejected: %s", (u32)id, (u32)av, r);
+		if (A && cat != RACE) mp_val_violation(CL, cat, r);
+		return;
+	}
+	CL->mp_open = id;
+	if (CInventoryBox* b = smart_cast<CInventoryBox*>(Level().Objects.net_Find(id))) b->set_in_use(true); // its take callback (stash found, ...) fires for players only: nobody else takes from a box
+	Msg("[mp] sv avatar %u opens %u", (u32)av, (u32)id);
+	::luabind::functor<void> f;
+	if (ai().script_engine().functor("mp_player.on_use", f)) f((int)av, (int)id);
+}
+
+static bool is_event(const VS::Q& b, u16 ev) { return b.first == M_EVENT && b.second.size() >= 10 && *(const u16*)(b.second.data() + 4) == ev; }
+
 void mp_val_drain(xrServer* S, xrClientData* CL)
 {
 	xr_vector<VS::Q> q;
@@ -348,18 +421,29 @@ void mp_val_drain(xrServer* S, xrClientData* CL)
 	{
 		auto& b = *it;
 		if (!CL->mp_has_avatar || CL->mp_dead_av) { ++s_ev_rej; continue; }
-		if (hold_press(CL->mp_avatar_eid, b))
+		const bool sell = is_event(b, GE_TRADE_SELL);
+		if (hold_press(CL->mp_avatar_eid, b) || (sell && std::next(it) == q.end() && Device.dwTimeGlobal - b.t < MP_HOLD_MS)) // a sale: its other half is on the way
 		{
 			xrCriticalSection::raii g(&s_cs);
 			auto& rest = s_vs[CL->ID.value()].q;
 			rest.insert(rest.begin(), std::make_move_iterator(it), std::make_move_iterator(q.end()));
 			return;
 		}
+		if (sell)
+		{
+			const u16* s = (const u16*)(b.second.data() + 6); // destination, item
+			auto n = std::next(it);
+			if (n == q.end() || !is_event(*n, GE_TRADE_BUY) || *(const u16*)(n->second.data() + 8) != s[1]) { ++s_ev_rej; mp_val_violation(CL, VC_PERM, "sale without a buyer"); continue; }
+			run_transfer(S, CL, s[0], *(const u16*)(n->second.data() + 6), s[1]);
+			++it;
+			continue;
+		}
 		NET_Packet P;
 		P.w_begin(b.first);
 		P.w(b.second.data(), (u32)b.second.size());
 		u16 t; P.r_begin(t);
 		if (t == M_EVENT) run_event(S, CL->mp_avatar_eid, CL, P);
+		else if (t == M_MP_USE) run_use(S, CL, P);
 		else run_trade_msg(S, CL, P);
 	}
 }

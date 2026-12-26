@@ -350,7 +350,7 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
     // TODO: DX10: Create appropriate initialization
 
     // General - select adapter and device
-    BOOL bWindowed = (g_screenmode != 2);
+    BOOL bWindowed = (g_screenmode != 2) || g_mp_headless;
 
     m_DriverType = Caps.bForceGPU_REF ? D3D_DRIVER_TYPE_REFERENCE : D3D_DRIVER_TYPE_HARDWARE;
 
@@ -809,7 +809,7 @@ void CHW::Reset(HWND hwnd)
     DXGI_SWAP_CHAIN_DESC& cd = m_ChainDesc;
 #endif
 
-    BOOL bWindowed = (g_screenmode != 2);
+    BOOL bWindowed = (g_screenmode != 2) || g_mp_headless;
 
 #if defined(USE_DX11)
     cd_fs.Windowed = bWindowed;
@@ -862,7 +862,8 @@ void CHW::Reset(HWND hwnd)
     mode.Height      = cd.Height;
     mode.Format      = cd.Format;
     mode.RefreshRate = cd_fs.RefreshRate;
-    CHK_DX(m_pSwapChain->ResizeTarget(&mode));
+    if (!g_mp_headless) // mp: DXGI activates the window here, even a message-only one: that took the user's focus at every server start
+        CHK_DX(m_pSwapChain->ResizeTarget(&mode));
 #elif defined(USE_DX10)
     CHK_DX(m_pSwapChain->ResizeTarget(&desc));
 #endif
@@ -1208,7 +1209,7 @@ BOOL CHW::support(D3DFORMAT fmt, DWORD type, DWORD usage)
 
 void CHW::updateWindowProps(HWND m_hWnd)
 {
-    BOOL bWindowed = (g_screenmode != 2);
+    BOOL bWindowed = (g_screenmode != 2) || g_mp_headless;
 
     // Set window properties depending on what mode were in.
 	if (bWindowed)

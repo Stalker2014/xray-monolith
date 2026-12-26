@@ -195,7 +195,8 @@ PROTECT_API void CRenderDevice::Create()
 	}
 
 	SetWindowLongPtr(m_hWnd, GWL_STYLE, style);
-	SetWindowPos(m_hWnd, HWND_TOP, monX, monY, w, h, SWP_FRAMECHANGED);
+	SetWindowPos(m_hWnd, HWND_TOP, monX, monY, w, h, SWP_FRAMECHANGED | (g_mp_headless ? SWP_NOACTIVATE : 0)); // mp
+	if (g_mp_headless) b_is_Active = TRUE; // mp: it will get no WM_ACTIVATE; runs and (a test client) renders all the same
 
 	Statistic = xr_new<CStats>();
 #ifdef DEBUG

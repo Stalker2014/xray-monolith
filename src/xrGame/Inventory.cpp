@@ -749,6 +749,7 @@ bool CInventory::Action(u16 cmd, u32 flags)
 
 		case kDROP:
 			{
+				if (MP_MIRROR()) break; // as in single-player: CActor::g_PerformDrop on release
 				if ((flags & CMD_STOP) && !IsGameTypeSingle())
 				{
 					PIItem tmp_item = ActiveItem();
@@ -1160,6 +1161,15 @@ bool CInventory::Eat(PIItem pIItem)
 	if (pInventory != IO->m_inventory) return false;
 	if (pItemToEat->object().H_Parent()->ID() != entity_alive->ID()) return false;
 
+	if (MP_MIRROR()) // mp: the worker eats it (health, uses left, what the scripts do); the stock code below plays sound, stamina and booster icons here at once
+	{
+		if (entity_alive != g_actor || !pItemToEat->Useful()) return false; // eaten up, the worker is about to remove it
+		NET_Packet P;
+		entity_alive->u_EventGen(P, GEG_PLAYER_ITEM_EAT, entity_alive->ID());
+		P.w_u16(pItemToEat->object().ID());
+		entity_alive->u_EventSend(P);
+	}
+
 	if (!pItemToEat->UseBy(entity_alive))
 		return false;
 
@@ -1188,7 +1198,7 @@ bool CInventory::Eat(PIItem pIItem)
 		CurrentGameUI()->GetActorMenu().SetCurrentItem(NULL);
 	}
 
-	if (pItemToEat->Empty())
+	if (pItemToEat->Empty() && !MP_MIRROR())
 	{
 		if (!pItemToEat->CanDelete())
 			return false;

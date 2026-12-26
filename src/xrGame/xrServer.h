@@ -67,11 +67,18 @@ public:
 	u16 mp_avatar_eid; // entity id of this client's own avatar (replicated back only to a playing client, as its local actor)
 	Fvector mp_aim_o, mp_aim_d; // M_MP_AIM: weapon origin / direction of the playing client (13.13), applied to the avatar actor on the main thread
 	BOOL mp_aim_set;
-	struct mp_held_t { u16 parent, slot; };
+	struct mp_held_t
+	{
+		u16 parent, slot;
+		u32 asked = 0; // own item: when the client last moved or used it (0: answered)
+		u8 place = 0, uses = 0; // GE_MP_ITEM last sent (place 0: none yet)
+		float cond = 0.f;
+	};
 	xr_map<u16, mp_held_t> mp_held; // known items that have an owner on the client (part of mp_known): the owner there, and the slot last sent
 	// mp: playable client (docs/protocol.md 13.12). Set by the net thread, consumed on the main thread like mp_req.
 	BOOL mp_play; // sent M_MP_CTRL: wants its own actor spawned and corrections
 	u16 mp_own_sent; // entity id of the own actor this client was sent (0xffff none)
+	u16 mp_open; // box or corpse the player has open (M_MP_USE): the client gets its contents. 0xffff none
 	BOOL mp_in_set; // mp_req came with input state (yaw, pitch, mstate)
 	float mp_in_myaw, mp_in_tyaw, mp_in_pitch;
 	u16 mp_in_mstate;
@@ -183,7 +190,7 @@ private:
 	void mp_AcceptRemote(IClient* CL);
 	void mp_ReplicateTo(xrClientData* CL);
 public:
-	void mp_ForwardEvent(u16 dest, NET_Packet& P, u32 flags); // events of a replicated entity go to the remote clients that know it (they are never net_Accepted, so SendBroadcast skips them)
+	void mp_ForwardEvent(u16 dest, NET_Packet& P, u32 flags, bool own = true); // events of a replicated entity go to the remote clients that know it (they are never net_Accepted, so SendBroadcast skips them)
 private:
 	void mp_OnRemoteConnected(xrClientData* CL);
 	void mp_UpdateAvatars();

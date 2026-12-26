@@ -624,6 +624,7 @@ CWound* CEntityCondition::ConditionHit(SHit* pHDS)
 
 float CEntityCondition::BleedingSpeed()
 {
+	if (m_mp_bleeding >= 0.f) return m_mp_bleeding;
 	float bleeding_speed = 0.f;
 
 	for (WOUND_VECTOR_IT it = m_WoundVector.begin(); m_WoundVector.end() != it; ++it)

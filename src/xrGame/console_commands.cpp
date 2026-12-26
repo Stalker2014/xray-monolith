@@ -4,6 +4,8 @@
 #include "../xrEngine/xr_ioconsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
 #include "../xrEngine/customhud.h"
+#include "../xrEngine/CameraBase.h"
+#include "../xrEngine/xr_input.h"
 #include "player_hud.h"
 #include "WeaponMagazined.h"
 #include "torch.h"
@@ -883,7 +885,14 @@ void mp_avatar_input(u16 eid, float model_yaw, float torso_yaw, float pitch, u16
 		e->o_torso.pitch = pitch;
 		e->mstate = mstate;
 	}
-	if (CActor* a = smart_cast<CActor*>(Level().Objects.net_Find(eid))) a->mp_input_set(model_yaw, torso_yaw, pitch, mstate);
+	if (CActor* a = smart_cast<CActor*>(Level().Objects.net_Find(eid)))
+	{
+		a->mp_input_set(model_yaw, torso_yaw, pitch, mstate);
+		// a dropped item flies where the camera looks (CInventoryItem::activate_physic_shell, CInventory::DropItem); nothing updates an avatar's camera here
+		CCameraBase* c = a->cam_Active();
+		c->Set(-torso_yaw, pitch, 0.f);
+		c->vDirection.set(-_cos(pitch) * _sin(torso_yaw), -_sin(pitch), _cos(pitch) * _cos(torso_yaw));
+	}
 }
 
 void mp_avatar_remove(u32 pid)
@@ -1057,6 +1066,45 @@ bool mp_own_hud_event(u16 dest, NET_Packet& P, bool looped)
 	return true;
 }
 
+// M_MP_USE (13.18): we open this box or corpse; the worker sends what is in it
+u16 g_mp_open = 0xffff;
+bool g_mp_no_loop = false; // see CLevel::Send
+void mp_send_use(u16 id)
+{
+	g_mp_open = id;
+	NET_Packet P;
+	P.w_begin(M_MP_USE);
+	P.w_u16(id);
+	Level().Send(P, net_flags(TRUE, TRUE));
+	Level().Flush_Send_Buffer();
+	Msg("[mp] cl open %u", id);
+}
+
+// GE_MP_ITEM (13.18): the worker's place, uses and condition of an item of ours or in the container we have open
+void mp_item_state(CActor* a, NET_Packet& P)
+{
+	const u16 id = P.r_u16();
+	const u8 place = P.r_u8();
+	const u16 slot = P.r_u16();
+	const u8 uses = P.r_u8();
+	const float cond = P.r_float();
+	CObject* o = Level().Objects.net_Find(id);
+	CInventoryItem* it = smart_cast<CInventoryItem*>(o);
+	if (!it || o->getDestroy()) return;
+	if (CEatableItem* e = smart_cast<CEatableItem*>(it)) e->SetRemainingUses(uses);
+	it->SetCondition(cond);
+	if (o->H_Parent() != a || !a->g_Alive() || (it->CurrPlace() == place && (place != eItemPlaceSlot || it->CurrSlot() == slot))) return;
+	Msg("[mp] cl item %u %s place %u/%u -> %u/%u", id, o->cNameSect().c_str(), (u32)it->CurrPlace(), (u32)it->CurrSlot(), place, slot);
+	CInventory& inv = a->inventory();
+	if (place == eItemPlaceSlot && slot >= inv.FirstSlot() && slot <= inv.LastSlot())
+	{
+		if (PIItem was = inv.ItemFromSlot(slot)) inv.Ruck(was);
+		inv.Slot(slot, it, true);
+	}
+	else if (place == eItemPlaceBelt) inv.Belt(it);
+	else if (place == eItemPlaceRuck) inv.Ruck(it);
+}
+
 // Is this hit our own landing (CActor::g_Physics)? P: the payload of a GE_HIT for dest
 bool mp_own_fall(u16 dest, NET_Packet P)
 {
@@ -1071,12 +1119,15 @@ static float s_mp_vis = 0.f; // test log
 void mp_own_vitals(NET_Packet& P)
 {
 	const u16 id = P.r_u16();
-	const float radiation = P.r_float(), psy = P.r_float(), satiety = P.r_float(), lost = P.r_float(), visibility = P.r_u8() / 255.f;
+	const float radiation = P.r_float(), psy = P.r_float(), satiety = P.r_float(), lost = P.r_float(), visibility = P.r_u8() / 255.f, bleeding = P.r_float();
+	const u32 money = P.r_u32();
 	if (!g_actor || !g_actor->Local() || g_actor->ID() != id) return;
 	CActorCondition& c = g_actor->conditions();
 	c.SetRadiation(radiation);
 	c.SetPsyHealth(psy);
 	c.SetSatiety(satiety);
+	c.m_mp_bleeding = bleeding;
+	g_actor->set_money(money, false);
 	g_actor->SetVisibilityValue(s_mp_vis = visibility);
 	static u16 s_id = 0xffff;
 	static float s_lost = 0.f; // a running total: a lost or late packet does not matter
@@ -1103,7 +1154,9 @@ static void mp_reconcile(u32 now)
 		NET_Packet P;
 		g_actor->u_EventGen(P, GEG_PLAYER_ACTIVATE_SLOT, g_actor->ID());
 		P.w_u16(want);
+		g_mp_no_loop = true; // we are already on our way to that slot
 		g_actor->u_EventSend(P, net_flags(TRUE, TRUE));
+		g_mp_no_loop = false;
 	}
 
 	CHudItem* h = inv.ActiveItem() ? inv.ActiveItem()->cast_hud_item() : nullptr;
@@ -1173,9 +1226,9 @@ bool mp_play_frame()
 	for (auto it = s_mp_keys.begin(); it != s_mp_keys.end();)
 	{
 		if (now < it->at) {}
-		else if (!it->end) { it->end = now + it->ms; Msg("[mp] cl key pressed dik=%d t=%u f=%u", it->dik, now, Device.dwFrame); Level().IR_OnKeyboardPress(it->dik); }
+		else if (!it->end) { it->end = now + it->ms; Msg("[mp] cl key pressed dik=%d t=%u f=%u", it->dik, now, Device.dwFrame); pInput->mp_key_state(it->dik, TRUE); Level().IR_OnKeyboardPress(it->dik); }
 		else if (now < it->end) { Level().IR_OnKeyboardHold(it->dik); ++it->frames; }
-		else { Level().IR_OnKeyboardRelease(it->dik); Msg("[mp] cl key released after %u frames, t=%u", it->frames, now); it = s_mp_keys.erase(it); continue; }
+		else { pInput->mp_key_state(it->dik, FALSE); Level().IR_OnKeyboardRelease(it->dik); Msg("[mp] cl key released after %u frames, t=%u", it->frames, now); it = s_mp_keys.erase(it); continue; }
 		++it;
 	}
 	static u32 s_send_t = 0, s_log_t = 0;

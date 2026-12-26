@@ -174,7 +174,7 @@ namespace xr_imgui
         {
             POINT pos = { (int)io.MousePos.x, (int)io.MousePos.y };
             ClientToScreen(Device.m_hWnd, &pos);
-            SetCursorPos(pos.x, pos.y);
+            mp_SetCursorPos(pos.x, pos.y);
         }
 
         const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_AnyWindow);

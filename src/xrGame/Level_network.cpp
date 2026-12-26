@@ -321,7 +321,23 @@ void CLevel::Send(NET_Packet& P, u32 dwFlags, u32 dwTimeout)
 			P.r_seek(10); // the payload
 			fall = !g_mp_dead && dest != g_mp_dead_actor && mp_own_fall(dest, P);
 		}
-		if (fall || ((ev == GE_WPN_STATE_CHANGE || ev == GEG_PLAYER_WEAPON_HIDE_STATE || ev == GEG_PLAYER_DISABLE_SPRINT) && mp_own_state(Objects.net_Find(*(u16*)(P.B.data + 8)))))
+		// The player's items (13.18). Moves within the inventory play here at once and are requests over there; take, drop, eat and the two halves of a
+		// transfer (own inventory <-> open container) are requests only. Anything else stock code raises for other objects stays here.
+		bool item = false, move = false;
+		if (ev != 0xffff && g_actor)
+		{
+			extern BOOL g_mp_dead;
+			extern u16 g_mp_dead_actor, g_mp_open;
+			extern bool g_mp_no_loop;
+			const u16 dest = *(u16*)(P.B.data + 8);
+			const bool mine = dest == g_actor->ID() && dest != g_mp_dead_actor && !g_mp_dead;
+			move = mine && (ev == GEG_PLAYER_ITEM2SLOT || ev == GEG_PLAYER_ITEM2BELT || ev == GEG_PLAYER_ITEM2RUCK);
+			item = move || (mine && (ev == GE_OWNERSHIP_TAKE || ev == GE_OWNERSHIP_REJECT || ev == GEG_PLAYER_ITEM_EAT)) ||
+				((mine || (dest == g_mp_open && !g_mp_dead)) && (ev == GE_TRADE_SELL || ev == GE_TRADE_BUY));
+			move = move || (mine && ev == GEG_PLAYER_ACTIVATE_SLOT && !g_mp_no_loop);
+			if (item) Msg("[mp] cl item request %u dest=%u item=%u", u32(ev), u32(dest), P.B.count >= 12 ? u32(*(u16*)(P.B.data + 10)) : 0xffffu);
+		}
+		if (fall || move || ((ev == GE_WPN_STATE_CHANGE || ev == GEG_PLAYER_WEAPON_HIDE_STATE || ev == GEG_PLAYER_DISABLE_SPRINT) && mp_own_state(Objects.net_Find(*(u16*)(P.B.data + 8)))))
 		{
 			u32& stamp = *(u32*)(P.B.data + 2);
 			const u32 sent = stamp;
@@ -332,7 +348,7 @@ void CLevel::Send(NET_Packet& P, u32 dwFlags, u32 dwTimeout)
 			}
 			stamp = sent;
 		}
-		const bool input = fall || ev == GE_INV_ACTION || ev == GEG_PLAYER_ACTIVATE_SLOT || ev == GEG_PLAYER_WEAPON_HIDE_STATE;
+		const bool input = fall || item || ev == GE_INV_ACTION || ev == GEG_PLAYER_ACTIVATE_SLOT || ev == GEG_PLAYER_WEAPON_HIDE_STATE;
 		if (!input && ev != GE_WPN_STATE_CHANGE && ev != GEG_PLAYER_DISABLE_SPRINT && (type == M_EVENT || type == M_EVENT_PACK || type == M_SPAWN || type == M_UPDATE))
 		{
 			static u32 n = 0;

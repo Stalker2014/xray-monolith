@@ -35,7 +35,8 @@ static HANDLE s_mpCon = nullptr;
 void mp_attach_console(const char* title)
 {
 	g_mp_headless = true;
-	if (s_mpCon || !AllocConsole()) return;
+	// no window by default: any console takes the user's focus when it opens (Windows Terminal does it even when asked not to). The log file has everything
+	if (s_mpCon || !strstr(GetCommandLine(), "-mp_console") || !AllocConsole()) return;
 	SetConsoleTitleA(title);
 	s_mpCon = GetStdHandle(STD_OUTPUT_HANDLE);
 	DWORD mode = 0;
