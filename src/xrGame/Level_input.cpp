@@ -170,7 +170,7 @@ void CLevel::IR_OnKeyboardPress(int key)
 	// mp: a playing client has no inventory screens yet, and the stock UI and key scripts behind the other actions need db.actor and alife:
 	// only movement, look, weapon and the menu / console / screenshot keys get through (remove with the UI step)
 	const bool mp_weapon_key = (_curr >= kWPN_1 && _curr <= kWPN_6) || _curr == kWPN_NEXT || (_curr >= kWPN_FIRE && _curr <= kWPN_FIREMODE_NEXT);
-	if (MP_MIRROR() && g_actor && !(_curr < kCAM_1 || mp_weapon_key || _curr == kQUIT || _curr == kCONSOLE || _curr == kSCREENSHOT || _curr == kPAUSE))
+	if (MP_MIRROR() && g_actor && !(_curr < kCAM_1 || mp_weapon_key || _curr == kQUIT || _curr == kCONSOLE || _curr == kSCREENSHOT || _curr == kPAUSE || _curr == kFREELOOK || _curr == kSAFEMODE))
 		return;
 
     if (_curr == kEDITOR)
@@ -216,7 +216,7 @@ void CLevel::IR_OnKeyboardPress(int key)
         if (Device.editor())	return;
 #endif // INGAME_EDITOR
 
-		if (!g_block_pause && (IsGameTypeSingle() || IsDemoPlay()))
+		if (!g_block_pause && ((IsGameTypeSingle() && !MP_MIRROR()) || IsDemoPlay()))
 		{
 #ifdef DEBUG
             if(psActorFlags.test(AF_NO_CLIP))

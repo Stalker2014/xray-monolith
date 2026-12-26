@@ -20,6 +20,7 @@
 #include "script_engine.h"
 #include "xrmessages.h"
 #include "xr_level_controller.h"
+#include "mp_validation.h"
 #include "level.h"
 #include "ai_space.h"
 #include "entitycondition.h"
@@ -688,6 +689,13 @@ void CInventory::SendActionEvent(u16 cmd, u32 flags)
 {
 	CActor* pActor = smart_cast<CActor*>(m_pOwner);
 	if (!pActor) return;
+
+	if (MP_MIRROR())
+	{
+		if (!mp_inv_action_allowed(cmd)) return; // the worker counts it as a strike
+		// lowered weapon: this press only raises it (CWeapon::Action); the worker does not know and would shoot
+		if (cmd == kWPN_FIRE && (flags & CMD_START) && pActor->is_safemode() && smart_cast<CWeapon*>(ActiveItem())) return;
+	}
 
 	if (MP_MIRROR() && cmd == kWPN_FIRE) // mp: the aim goes first on the same reliable channel, then 30 Hz while held (mp_play_frame)
 	{

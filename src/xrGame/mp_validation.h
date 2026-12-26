@@ -1,4 +1,5 @@
 #pragma once
+#include "xr_level_controller.h"
 // mp (server only): validation categories (move, hit, packet, permission) with an off/kick/ban penalty each, per-client strike counters,
 // and the server-authoritative inventory event path. docs/research/phase3-decisions.md (D3.3, D3.4), docs/protocol.md 13.10.
 // A request that fails validation is always rejected; the setting only decides what happens to the sender after `mp_val_strikes` strikes in
@@ -6,6 +7,13 @@
 class xrServer;
 struct xrClientData;
 class NET_Packet;
+
+// GE_INV_ACTION commands a playing client may send: used by the client (CInventory::SendActionEvent) and by the worker's validator
+inline bool mp_inv_action_allowed(u16 cmd)
+{
+	return (cmd >= kWPN_1 && cmd <= kWPN_6) || cmd == kWPN_NEXT || cmd == kWPN_FIRE || cmd == kWPN_ZOOM || cmd == kWPN_RELOAD || cmd == kWPN_FUNC ||
+		cmd == kWPN_FIREMODE_NEXT || cmd == kWPN_FIREMODE_PREV;
+}
 
 enum { VC_MOVE, VC_HIT, VC_PACKET, VC_PERM, VC_N };
 
