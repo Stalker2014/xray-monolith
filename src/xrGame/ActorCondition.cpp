@@ -526,7 +526,10 @@ void CActorCondition::UpdateSatiety()
 CWound* CActorCondition::ConditionHit(SHit* pHDS)
 {
 	if (GodMode(m_object)) return NULL;
-	return inherited::ConditionHit(pHDS);
+	const float power = m_fDeltaPower;
+	CWound* const wound = inherited::ConditionHit(pHDS);
+	m_mp_power_lost += power - m_fDeltaPower;
+	return wound;
 }
 
 void CActorCondition::PowerHit(float power, bool apply_outfit)

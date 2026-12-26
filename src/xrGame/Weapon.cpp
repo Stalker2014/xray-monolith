@@ -2394,6 +2394,7 @@ void CWeapon::SwitchState(u32 S)
 		P.w_u8(m_ammoType);
 		P.w_u8(u8(iAmmoElapsed & 0xff));
 		P.w_u8(m_set_next_ammoType_on_reload);
+		P.w_u8(u8(bMisfire)); // mp: for the owner's client (mp_own_hud_event); the stock reader stops before it
 		CHudItem::object().u_EventSend(P, net_flags(TRUE, TRUE, FALSE, TRUE));
 	}
 }

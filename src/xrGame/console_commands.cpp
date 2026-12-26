@@ -21,6 +21,7 @@
 #include "hit.h"
 #include "PHDestroyable.h"
 #include "actor.h"
+#include "ActorEffector.h"
 #include "Actor_Flags.h"
 #include "customzone.h"
 #include "script_engine.h"
@@ -918,14 +919,52 @@ bool mp_own_hud_event(u16 dest, NET_Packet& P, bool looped)
 	}
 	const u8 was = h->m_mp_sv_state, s = h->m_mp_sv_state = P.r_u8();
 	if (s != was) h->m_mp_sv_unplayed = smart_cast<CWeapon*>(h) && (s == CWeapon::eReload || s == CWeapon::eSwitch) && h->GetState() != s;
-	if (P.r_elapsed() >= 4) // CWeapon::SwitchState: sub state, ammo type, ammo, next ammo type
+	if (P.r_elapsed() >= 4) // CWeapon::SwitchState: sub state, ammo type, ammo, next ammo type, jammed
 	{
 		P.r_u8();
 		h->m_mp_sv_ammo_type = P.r_u8();
 		h->m_mp_sv_ammo = P.r_u8();
+		P.r_u8();
+		CWeapon* w = smart_cast<CWeapon*>(h);
+		const bool jam = P.r_elapsed() >= 1 ? P.r_u8() != 0 : w && w->IsMisfire();
+		if (w && jam != w->IsMisfire()) // rolled over there; from here on the stock code shows it (message and click at the next press, its own reload)
+		{
+			Msg("[mp] cl jam %s %d", o->cNameSect().c_str(), jam ? 1 : 0);
+			w->SetMisfireScript(jam);
+			if (jam) w->Action(kWPN_FIRE, CMD_STOP);
+		}
 	}
 	Msg("[mp] cl wpn event t=%u id=%u %s state=%u->%u ammo=%d", Device.dwTimeGlobal, dest, o->cNameSect().c_str(), h->GetState(), (u32)h->m_mp_sv_state, h->m_mp_sv_ammo);
 	return true;
+}
+
+// Is this hit our own landing (CActor::g_Physics)? P: the payload of a GE_HIT for dest
+bool mp_own_fall(u16 dest, NET_Packet P)
+{
+	if (!g_actor || !g_actor->Local() || dest != g_actor->ID()) return false;
+	SHit H;
+	H.Read_Packet_Cont(P);
+	return H.whoID == dest && (H.hit_type == ALife::eHitTypeStrike || H.hit_type == ALife::eHitTypeRadiation); // radiation: landed on an injurious material
+}
+
+// tail of M_MP_AVATAR (13.15): the worker's values for what our actor also simulates, and the visibility meter only it can fill
+void mp_own_vitals(NET_Packet& P)
+{
+	const u16 id = P.r_u16();
+	const float radiation = P.r_float(), psy = P.r_float(), satiety = P.r_float(), lost = P.r_float(), visibility = P.r_u8() / 255.f;
+	if (!g_actor || !g_actor->Local() || g_actor->ID() != id) return;
+	CActorCondition& c = g_actor->conditions();
+	c.SetRadiation(radiation);
+	c.SetPsyHealth(psy);
+	c.SetSatiety(satiety);
+	g_actor->SetVisibilityValue(visibility);
+	static u16 s_id = 0xffff;
+	static float s_lost = 0.f; // a running total: a lost or late packet does not matter
+	if (s_id != id) { s_id = id; s_lost = 0.f; }
+	if (lost <= s_lost) return;
+	Msg("[mp] cl stamina lost=%.3f of %.3f", lost - s_lost, c.GetPower());
+	c.ChangePower(s_lost - lost);
+	s_lost = lost;
 }
 
 // Once per frame. Tells the worker which slot we want, and gives in to it when the two sides still disagree although nothing changed on
@@ -1000,11 +1039,11 @@ static void mp_log_hud(u32 now)
 			Fvector v;
 			Device.mView.transform_tiny(v, a->m_item_transform.c);
 			string256 b;
-			xr_sprintf(b, " hud%u=%s state=%u/%u pend=%d ammo=%d/%d anm=%s/%d cam=(%.2f,%.2f,%.2f)", i, h->object().cNameSect().c_str(), h->GetState(), (u32)h->m_mp_sv_state, h->IsPending() ? 1 : 0,
+			xr_sprintf(b, " hud%u=%s state=%u/%u pend=%d jam=%d ammo=%d/%d anm=%s/%d cam=(%.2f,%.2f,%.2f)", i, h->object().cNameSect().c_str(), h->GetState(), (u32)h->m_mp_sv_state, h->IsPending() ? 1 : 0, w && w->IsMisfire() ? 1 : 0,
 			           w ? w->GetAmmoElapsed() : -1, h->m_mp_sv_ammo, h->m_current_motion.c_str(), h->m_current_motion_def ? 1 : 0, VPUSH(v));
 			xr_strcat(t, b);
 		}
-	Msg("[mp] cl hud t=%u slot=%u next=%u worker=%u%s", now, inv.GetActiveSlot(), inv.GetNextActiveSlot(), g_mp_sv_slot, t);
+	Msg("[mp] cl hud t=%u slot=%u next=%u worker=%u jam_message=%d%s", now, inv.GetActiveSlot(), inv.GetNextActiveSlot(), g_mp_sv_slot, CurrentGameUI() && CurrentGameUI()->GetCustomStatic("gun_jammed") ? 1 : 0, t);
 }
 
 // once per frame on a playing mirror; true when our own actor exists (it drives the camera)
@@ -1037,6 +1076,10 @@ bool mp_play_frame()
 	g_actor->conditions().ClearWounds();
 	static u32 s_aim_t = 0;
 	mp_reconcile(now);
+	static bool s_kick = false; // test log: the camera kick of a hit
+	const bool kick = !!g_actor->Cameras().GetCamEffector((ECamEffectorType)effFireHit);
+	if (kick && !s_kick) Msg("[mp] cl hit camera effector");
+	s_kick = kick;
 	// a knife strike and a throw take their direction later than the key press, from the state's motion mark
 	CInventoryItem* const active = g_actor->inventory().ActiveItem();
 	CHudItem* const hand = active ? active->cast_hud_item() : nullptr;
@@ -1066,6 +1109,8 @@ bool mp_play_frame()
 			s_log_t = now;
 			const Fvector& p = g_actor->Position();
 			mp_log_hud(now);
+			CActorCondition& c = g_actor->conditions();
+			Msg("[mp] cl vitals hp=%.1f rad=%.3f psy=%.3f sat=%.3f vis=%.2f", g_mp_health, c.GetRadiation(), c.GetPsyHealth(), c.GetSatiety(), g_actor->GetVisibility());
 			Msg("[mp] cl play t=%u f=%u power=%.3f gametime=%u tf=%.0f id=%u pos=(%.2f,%.2f,%.2f) server=(%.2f,%.2f,%.2f) yaw=%.2f pitch=%.2f mstate=0x%x corrections=%u",
 			    now, Device.dwFrame, g_actor->conditions().GetPower(), u32(Level().GetGameTime()), Level().GetGameTimeFactor(), g_actor->ID(), VPUSH(p), VPUSH(g_mp_avatar_pos), tyaw, pitch, ms, s_mp_corrections);
 		}

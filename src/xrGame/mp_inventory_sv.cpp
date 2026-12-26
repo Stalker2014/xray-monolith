@@ -24,6 +24,8 @@
 #include "xrServer_Objects_ALife_Items.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "trade.h"
+#include "Hit.h"
+#include "../Include/xrRender/Kinematics.h"
 #include "relation_registry.h"
 #include "script_callback_ex.h"
 #include "script_game_object.h"
@@ -263,7 +265,23 @@ static const char* check_event(xrServer* S, u16 av, u16 ev, u16 dest, NET_Packet
 			if (!pSettings->section_exist(up)) return "unknown upgrade";
 			return "upgrades are installed by the worker (no client event)";
 		}
-	case GE_HIT: case GE_HIT_STATISTIC: case GE_DIE: case GE_ASSIGN_KILLER:
+	case GE_HIT:
+		{ // a playing client's own landing (13.15): 36 bytes, hitter = weapon = itself. The worker's avatar is placed, it does not fall. All it can do is hurt the sender.
+			cat = VC_HIT;
+			if (dest != av || P.r_elapsed() != 36) return "forged damage/kill event";
+			const u32 at = P.r_tell();
+			SHit H;
+			H.PACKET_TYPE = ev;
+			H.Read_Packet_Cont(P);
+			IKinematics* K = smart_cast<IKinematics*>(A->Visual());
+			if (H.whoID != av || H.weaponID != av || (H.hit_type != ALife::eHitTypeStrike && H.hit_type != ALife::eHitTypeRadiation) || !_valid(H.power) || H.power < 0.f ||
+			    H.impulse != 0.f || !_valid(H.p_in_bone_space) || (H.boneID != BI_NONE && (!K || H.boneID >= K->LL_BoneCount())))
+				return "forged damage/kill event";
+			float& power = *(float*)(P.B.data + at + 6); // after u16 hitter, u16 weapon, u16 dir
+			power = _min(power, 10.f); // 1 = the whole health bar before armour
+			return nullptr;
+		}
+	case GE_HIT_STATISTIC: case GE_DIE: case GE_ASSIGN_KILLER:
 		cat = VC_HIT;
 		return "forged damage/kill event";
 	default:

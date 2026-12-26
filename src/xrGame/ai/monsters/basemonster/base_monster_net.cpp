@@ -80,9 +80,7 @@ void CBaseMonster::net_Import(NET_Packet& P)
 	P.r_float /*r_angle8*/(N.o_torso.yaw);
 	P.r_float /*r_angle8*/(N.o_torso.pitch);
 	P.r_float /*r_angle8*/(N.o_torso.roll);
-	id_Team = P.r_u8();
-	id_Squad = P.r_u8();
-	id_Group = P.r_u8();
+	P.r_u8(); P.r_u8(); P.r_u8(); // mp: team, squad, group. A replica stays registered in those it spawned with; overwriting them made its death look in a squad that does not exist here (crash)
 
 	GameGraph::_GRAPH_ID l_game_vertex_id = ai_location().game_vertex_id();
 	P.r(&l_game_vertex_id, sizeof(l_game_vertex_id));

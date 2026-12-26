@@ -98,6 +98,7 @@ public:
 	float xr_stdcall GetPsy() { return 1.0f - GetPsyHealth(); }
 	virtual float GetSatiety() { return m_fSatiety; }
 	virtual void SetSatiety(float satiety) { m_fSatiety = satiety; }
+	float m_mp_power_lost = 0.f; // mp: stamina taken by hits since the spawn, sent to the owner (M_MP_AVATAR)
 	IC float GetSatietyPower() const { return IsSleeping() ? m_fV_SatietyPowerSleep * m_fSatiety : m_fV_SatietyPower * m_fSatiety; };
 
 	void AffectDamage_InjuriousMaterialAndMonstersInfluence();

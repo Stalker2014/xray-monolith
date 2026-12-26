@@ -907,6 +907,8 @@ void CLevel::ProcessGameEvents()
 					PROF_EVENT("ProcessGameEvents M_EVENT", PROF_CAT(GameLogic));
 					extern bool mp_own_hud_event(u16 dest, NET_Packet& P, bool looped);
 					if (type == GE_WPN_STATE_CHANGE && mp_own_hud_event(dest, P, stamp == MP_LOOPBACK_STAMP)) break;
+					extern bool mp_own_fall(u16 dest, NET_Packet P);
+					if (MP_MIRROR() && type == GE_HIT && stamp != MP_LOOPBACK_STAMP && mp_own_fall(dest, P)) break; // the worker's echo: played when we landed
 					cl_Process_Event(dest, type, P);
 					break;
 				}

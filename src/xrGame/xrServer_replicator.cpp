@@ -395,6 +395,16 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 	A.w_u8(CL->mp_dead_av ? 1 : 0);
 	CActor* av = smart_cast<CActor*>(Level().Objects.net_Find(CL->mp_avatar_eid));
 	A.w_u8(u8(!CL->mp_dead_av && av ? av->inventory().GetActiveSlot() : NO_ACTIVE_SLOT)); // weapon in hand (NO_ACTIVE_SLOT = 0)
+	if (av && !CL->mp_dead_av) // 13.15
+	{
+		CActorCondition& cond = av->conditions();
+		A.w_u16(av->ID());
+		A.w_float(cond.GetRadiation());
+		A.w_float(cond.GetPsyHealth());
+		A.w_float(cond.GetSatiety());
+		A.w_float(cond.m_mp_power_lost);
+		A.w_u8(u8(av->mp_visibility_target() * 255.f));
+	}
 	SendTo(CL->ID, A, net_flags(FALSE, TRUE));
 	if (log_now)
 		Msg("[mp] sv 0x%08x avatar pos=(%.2f,%.2f,%.2f) known=%u", CL->ID.value(), c.x, c.y, c.z, (u32)CL->mp_known.size());
