@@ -574,7 +574,7 @@ void CInventory::Activate_deffered	(u32 slot, u32 _frame)
 
 void CInventory::Activate(u16 slot, bool bForce)
 {
-	if (!OnServer())
+	if (!mp_own_state(smart_cast<CObject*>(m_pOwner)))
 	{
 		return;
 	}
@@ -691,9 +691,15 @@ void CInventory::SendActionEvent(u16 cmd, u32 flags)
 
 	if (MP_MIRROR())
 	{
+		extern u16 g_mp_dead_actor;
+		if (pActor->ID() == g_mp_dead_actor) return;
 		if (!mp_inv_action_allowed(cmd)) return; // the worker counts it as a strike
+		if (cmd >= kWPN_1 && cmd <= kWPN_6) return; // the slot we end up with is sent instead (mp_reconcile): a toggle key can mean another slot over there
+		// a busy weapon ignores the press here (CWeapon::Action); the worker holds back presses while its own weapon is busy, so it must not get this one
+		CWeapon* w = smart_cast<CWeapon*>(ActiveItem());
+		if (w && w->IsPending() && (flags & CMD_START)) return;
 		// lowered weapon: this press only raises it (CWeapon::Action); the worker does not know and would shoot
-		if (cmd == kWPN_FIRE && (flags & CMD_START) && pActor->is_safemode() && smart_cast<CWeapon*>(ActiveItem())) return;
+		if (cmd == kWPN_FIRE && (flags & CMD_START) && pActor->is_safemode() && w) return;
 	}
 
 	if (MP_MIRROR() && cmd == kWPN_FIRE) // mp: the aim goes first on the same reliable channel, then 30 Hz while held (mp_play_frame)
@@ -852,7 +858,7 @@ void CInventory::ActiveWeapon(u16 slot)
 
 void CInventory::Update()
 {
-	if (OnServer())
+	if (mp_own_state(smart_cast<CObject*>(m_pOwner)))
 	{
 		if (m_iActiveSlot != m_iNextActiveSlot)
 		{
@@ -1486,7 +1492,7 @@ void CInventory::Items_SetCurrentEntityHud(bool current_entity)
 //call this only via Actor()->SetWeaponHideState()
 void CInventory::SetSlotsBlocked(u16 mask, bool bBlock)
 {
-	R_ASSERT(OnServer() || Level().IsDemoPlayStarted());
+	R_ASSERT(mp_own_state(smart_cast<CObject*>(m_pOwner)) || Level().IsDemoPlayStarted());
 
 	for (u16 i = FirstSlot(), ie = LastSlot(); i <= ie; ++i)
 	{

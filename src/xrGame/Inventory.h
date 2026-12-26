@@ -184,6 +184,7 @@ protected:
 
 	bool m_change_after_deactivate;
 
+public:
 	void SendActionEvent(u16 cmd, u32 flags);
 
 private:

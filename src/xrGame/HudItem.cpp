@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 #include "HudItem.h"
 #include "physic_item.h"
 #include "actor.h"
@@ -27,6 +28,12 @@
 ENGINE_API extern float psHUD_FOV_def;
 int g_nearwall = NW_FOV;
 int g_nearwall_trace = NT_CAM;
+
+extern CActor* g_actor;
+bool mp_own_state(CObject* o)
+{
+	return OnServer() || (MP_MIRROR() && o && g_actor && g_actor->Local() && (o == g_actor || o->H_Parent() == g_actor));
+}
 
 CHudItem::CHudItem()
 {
@@ -151,12 +158,12 @@ void CHudItem::renderable_Render()
 
 void CHudItem::SwitchState(u32 S)
 {
-	if (OnClient())
+	if (!mp_own_state(&object()))
 		return;
 
 	SetNextState(S);
 
-	if (object().Local() && !object().getDestroy())
+	if ((object().Local() || MP_MIRROR()) && !object().getDestroy())
 	{
 		// !!! Just single entry for given state !!!
 		NET_Packet P;
@@ -185,7 +192,7 @@ void CHudItem::OnStateSwitch(u32 S, u32 oldState)
 	m_lastState = oldState;
 	SetState(S);
 
-	if (object().Remote())
+	if (object().Remote() && !mp_own_state(&object()))
 		SetNextState(S);
 
 	switch (S)

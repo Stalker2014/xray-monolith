@@ -41,6 +41,7 @@
 #include "MainMenu.h"
 #include "xrEngine/XR_IOConsole.h"
 #include "actor.h"
+#include "../xrCore/mp_systime.h"
 #include "player_hud.h"
 #include "UI/UIGameTutorial.h"
 #include "file_transfer.h"
@@ -81,6 +82,9 @@ u32 lvInterpSteps = 0;
 #ifdef SPAWN_ANTIFREEZE
 BOOL spawn_antifreeze = TRUE;
 BOOL spawn_antifreeze_debug = FALSE;
+// mp (client): ids whose spawn waits for its model. Events for them wait too, in order: they used to be dropped as "unknown dest", e.g. the end of
+// the draw of a rifle that had been sent in the middle of it (it then stayed in "showing", never animated, hands down).
+static xr_set<u16> s_mp_postponed;
 static HANDLE prefetch_thread_signal;
 
 static void unpausePrefetchThreadSignal()
@@ -265,6 +269,7 @@ CLevel::CLevel() :
     m_ph_commander_scripts = xr_new<CPHCommander>();
     pObjects4CrPr.clear();
     pActors4CrPr.clear();
+    s_mp_postponed.clear();
     g_player_hud = xr_new<player_hud>();
     g_player_hud->load_default();
 
@@ -668,6 +673,7 @@ void CLevel::ProcessSpawnEvents()
 		u16 parent_id;
 		shared_str section;
 		u16 obj_id = GetSpawnInfo(P, parent_id, section);
+		s_mp_postponed.erase(obj_id);
 
 		// Parent left the level while this spawn waited, so the item would drop where the parent stood
 		if (parent_id != 0xffff)
@@ -742,10 +748,14 @@ void CLevel::ProcessGameEvents()
 			u16 ID = it->ID;
 			u16 dest = it->destination;
 			u16 type = it->type;
+			const u32 stamp = it->timestamp;
 
 			auto data = make_intrusive<ProcessGameEventsData>();
 			auto& P = data->P;
 			it->implication(P);
+
+			auto wait = [&]() { xrSRWLockGuard g(prefetch_lock); game_events->queue.push_back(*it++); };
+			if (ID == M_EVENT && s_mp_postponed.count(dest)) { wait(); continue; }
 
 //AVO: spawn antifreeze implementation, originally by alpet, reritten by demonized
 #ifdef SPAWN_ANTIFREEZE
@@ -768,6 +778,7 @@ void CLevel::ProcessGameEvents()
 					u16 parent_id;
 					shared_str section;
 					u16 obj_id = GetSpawnInfo(P, parent_id, section);
+					if (s_mp_postponed.count(obj_id)) { wait(); continue; }
 
 					static auto isValidToPrefetch = [](u16 parent_id, shared_str& section, u16 obj_id, NET_Packet& P) {
 						if (pSettings->line_exist("spawn_antifreeze_ignore", section))
@@ -844,6 +855,7 @@ void CLevel::ProcessGameEvents()
                             E.hasAlifeObject = obj != nullptr;
 
 							events_to_prefetch.push_back(E);
+							if (MP_MIRROR()) s_mp_postponed.insert(obj_id);
 
 							if (spawn_antifreeze_debug) Msg("[ProcessGameEvents] added M_SPAWN to prefetch_events: section %s, obj_id %d, parent_id %d, event_id %d", section.c_str(), obj_id, parent_id, dest);
 							it++; // Move to next event
@@ -860,6 +872,7 @@ void CLevel::ProcessGameEvents()
 						E.hasAlifeObject = ai().get_alife() && ai().alife().objects().object(obj_id, true) != nullptr;
 
 						events_to_prefetch.push_back(E);
+						if (MP_MIRROR()) s_mp_postponed.insert(obj_id);
 						it++; // Move to next event
 						continue;
 					}
@@ -892,6 +905,8 @@ void CLevel::ProcessGameEvents()
 			case M_EVENT:
 				{
 					PROF_EVENT("ProcessGameEvents M_EVENT", PROF_CAT(GameLogic));
+					extern bool mp_own_hud_event(u16 dest, NET_Packet& P, bool looped);
+					if (type == GE_WPN_STATE_CHANGE && mp_own_hud_event(dest, P, stamp == MP_LOOPBACK_STAMP)) break;
 					cl_Process_Event(dest, type, P);
 					break;
 				}
@@ -1010,7 +1025,6 @@ extern std::atomic<u32> g_prof_binder_updates;
 #endif
 #include "xrEngine/CameraBase.h"
 #include "ai/stalker/ai_stalker.h"
-#include "../xrCore/mp_systime.h"
 void CLevel::OnFrame()
 {
 	PROF_EVENT("CLevel::OnFrame()", PROF_CAT(GameLogic));

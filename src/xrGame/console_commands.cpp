@@ -4,6 +4,8 @@
 #include "../xrEngine/xr_ioconsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
 #include "../xrEngine/customhud.h"
+#include "player_hud.h"
+#include "WeaponMagazined.h"
 #include "../xrEngine/fdemorecord.h"
 #include "../xrEngine/fdemoplay.h"
 #include "xrMessages.h"
@@ -864,7 +866,7 @@ bool mp_playing()
 	static const bool spectate = !!strstr(Core.Params, "-mp_spectate");
 	return MP_MIRROR() && !spectate;
 }
-struct mp_key_t { int dik; u32 ms, end, frames; };
+struct mp_key_t { int dik; u32 ms, end, frames, at; };
 static xr_vector<mp_key_t> s_mp_keys; // injected by mp_key: the same CLevel::IR_OnKeyboard* calls a real key makes
 static u32 s_mp_corrections = 0;
 
@@ -897,13 +899,122 @@ void mp_send_aim(CActor* a)
 	Level().Flush_Send_Buffer();
 }
 
+// ---- our own hands (docs/protocol.md 13.14): the stock state machine runs here at once; ammo, bullets, ownership and the final slot are the worker's.
+u16 g_mp_sv_slot = NO_ACTIVE_SLOT; // M_MP_AVATAR
+u16 g_mp_dead_actor = 0xffff; // our actor that died: until its successor arrives nothing may be sent for it (the worker knows only the new id: a strike)
+
+// A state event for an item in our hands. From the worker: remember it, the local machine has already played it (true: done with it).
+// Our own, looped back by CLevel::Send: false, the item plays it.
+bool mp_own_hud_event(u16 dest, NET_Packet& P, bool looped)
+{
+	if (!MP_MIRROR()) return false;
+	CObject* o = Level().Objects.net_Find(dest);
+	CHudItem* h = o && g_actor && o->H_Parent() == g_actor && g_actor->Local() ? smart_cast<CHudItem*>(o) : nullptr;
+	if (!h || P.r_elapsed() < 1) return false;
+	if (looped)
+	{
+		Msg("[mp] cl own state t=%u f=%u id=%u %s %u->%u", Device.dwTimeGlobal, Device.dwFrame, dest, o->cNameSect().c_str(), h->GetState(), (u32)P.B.data[P.r_tell()]);
+		return false;
+	}
+	const u8 was = h->m_mp_sv_state, s = h->m_mp_sv_state = P.r_u8();
+	if (s != was) h->m_mp_sv_unplayed = smart_cast<CWeapon*>(h) && (s == CWeapon::eReload || s == CWeapon::eSwitch) && h->GetState() != s;
+	if (P.r_elapsed() >= 4) // CWeapon::SwitchState: sub state, ammo type, ammo, next ammo type
+	{
+		P.r_u8();
+		h->m_mp_sv_ammo_type = P.r_u8();
+		h->m_mp_sv_ammo = P.r_u8();
+	}
+	Msg("[mp] cl wpn event t=%u id=%u %s state=%u->%u ammo=%d", Device.dwTimeGlobal, dest, o->cNameSect().c_str(), h->GetState(), (u32)h->m_mp_sv_state, h->m_mp_sv_ammo);
+	return true;
+}
+
+// Once per frame. Tells the worker which slot we want, and gives in to it when the two sides still disagree although nothing changed on
+// either for a round trip plus a margin (its tick, the 20 Hz avatar record, presses it held back: MP_HOLD_MS). So a refusal lasts under a second.
+static void mp_reconcile(u32 now)
+{
+	CInventory& inv = g_actor->inventory();
+	const u16 want = inv.GetNextActiveSlot(), have = inv.GetActiveSlot();
+	static u16 s_actor = 0xffff, s_sent = NO_ACTIVE_SLOT;
+	if (s_actor != g_actor->ID()) { s_actor = g_actor->ID(); s_sent = NO_ACTIVE_SLOT; g_mp_dead_actor = 0xffff; } // respawned
+	if (g_mp_dead) { inv.Activate(NO_ACTIVE_SLOT); g_mp_dead_actor = s_actor; }
+	if (g_mp_dead_actor == s_actor) return;
+	if (want != s_sent)
+	{
+		s_sent = want;
+		NET_Packet P;
+		g_actor->u_EventGen(P, GEG_PLAYER_ACTIVATE_SLOT, g_actor->ID());
+		P.w_u16(want);
+		g_actor->u_EventSend(P, net_flags(TRUE, TRUE));
+	}
+
+	CHudItem* h = inv.ActiveItem() ? inv.ActiveItem()->cast_hud_item() : nullptr;
+	CWeapon* w = smart_cast<CWeapon*>(h);
+	// idle, its fidget and the aim animations are one state: the worker does not fidget
+	auto base = [w](u32 s) { return s == CHUDState::eBore || (w && (s == CWeapon::eAimStart || s == CWeapon::eAimEnd)) ? u32(CHUDState::eIdle) : s; };
+	const u32 mine = h ? base(h->GetState()) : 0, sv = h ? base(h->m_mp_sv_state) : 0;
+	const u32 key[] = {want, have, g_mp_sv_slot, h ? h->object().ID() : 0xffffu, mine, sv, u32(h ? h->m_mp_sv_ammo : 0)};
+	static u32 s_key[7], s_t = 0;
+	if (have != want || memcmp(key, s_key, sizeof(key))) { CopyMemory(s_key, key, sizeof(key)); s_t = now; return; }
+	if (now - s_t < Level().GetStatistic().getPing() + 400) return;
+
+	if (g_mp_sv_slot != want)
+	{
+		if (g_mp_sv_slot > inv.LastSlot()) return;
+		if (g_mp_sv_slot != NO_ACTIVE_SLOT && !inv.ItemFromSlot(g_mp_sv_slot))
+			if (PIItem it = inv.SameSlot(g_mp_sv_slot, nullptr, true)) inv.Slot(g_mp_sv_slot, it, true); // the worker took the next one (grenade, bolt)
+		if (g_mp_sv_slot != NO_ACTIVE_SLOT && !inv.ItemFromSlot(g_mp_sv_slot)) return; // not here yet
+		Msg("[mp] cl reconcile slot %u -> %u", want, g_mp_sv_slot);
+		inv.Activate(g_mp_sv_slot);
+		s_t = now;
+		return;
+	}
+	if (!h || h->m_mp_sv_state == 0xff) return;
+	const bool busy = mine > CHUDState::eLastBaseState, idle = mine == CHUDState::eIdle, sv_idle = sv == CHUDState::eIdle;
+	if (smart_cast<CWeaponMagazined*>(w) && (idle || busy) && sv_idle && w->GetAmmoElapsed() != h->m_mp_sv_ammo && h->m_mp_sv_ammo >= 0)
+	{
+		Msg("[mp] cl reconcile ammo %s %d -> %d", w->cNameSect().c_str(), w->GetAmmoElapsed(), h->m_mp_sv_ammo);
+		w->SetAmmoType(h->m_mp_sv_ammo_type);
+		w->SetAmmoElapsed(h->m_mp_sv_ammo);
+	}
+	if ((busy && sv_idle) || (idle && h->m_mp_sv_unplayed)) // refused over there (or a jam), or started only there
+	{
+		Msg("[mp] cl reconcile state %s %u -> %u", h->object().cNameSect().c_str(), h->GetState(), sv);
+		if (w && sv_idle) w->Action(kWPN_FIRE, CMD_STOP);
+		h->m_mp_sv_unplayed = false;
+		h->SetNextState(sv);
+		h->OnStateSwitch(sv, h->GetState());
+		s_t = now;
+	}
+}
+
+// what the first-person view shows: item in hand, its state, animation, and where it is in camera space (test log; a/b = ours/worker's)
+static void mp_log_hud(u32 now)
+{
+	CInventory& inv = g_actor->inventory();
+	string512 t = "";
+	for (u16 i = 0; i < 2; ++i)
+		if (attachable_hud_item* a = g_player_hud->attached_item(i))
+		{
+			CHudItem* h = a->m_parent_hud_item;
+			CWeapon* w = smart_cast<CWeapon*>(h);
+			Fvector v;
+			Device.mView.transform_tiny(v, a->m_item_transform.c);
+			string256 b;
+			xr_sprintf(b, " hud%u=%s state=%u/%u pend=%d ammo=%d/%d anm=%s/%d cam=(%.2f,%.2f,%.2f)", i, h->object().cNameSect().c_str(), h->GetState(), (u32)h->m_mp_sv_state, h->IsPending() ? 1 : 0,
+			           w ? w->GetAmmoElapsed() : -1, h->m_mp_sv_ammo, h->m_current_motion.c_str(), h->m_current_motion_def ? 1 : 0, VPUSH(v));
+			xr_strcat(t, b);
+		}
+	Msg("[mp] cl hud t=%u slot=%u next=%u worker=%u%s", now, inv.GetActiveSlot(), inv.GetNextActiveSlot(), g_mp_sv_slot, t);
+}
+
 // once per frame on a playing mirror; true when our own actor exists (it drives the camera)
 bool mp_play_frame()
 {
 	const u32 now = Device.dwTimeGlobal;
 	for (auto it = s_mp_keys.begin(); it != s_mp_keys.end();)
 	{
-		if (!it->end) { it->end = now + it->ms; Level().IR_OnKeyboardPress(it->dik); }
+		if (now < it->at) {}
+		else if (!it->end) { it->end = now + it->ms; Msg("[mp] cl key pressed dik=%d t=%u f=%u", it->dik, now, Device.dwFrame); Level().IR_OnKeyboardPress(it->dik); }
 		else if (now < it->end) { Level().IR_OnKeyboardHold(it->dik); ++it->frames; }
 		else { Level().IR_OnKeyboardRelease(it->dik); Msg("[mp] cl key released after %u frames, t=%u", it->frames, now); it = s_mp_keys.erase(it); continue; }
 		++it;
@@ -925,7 +1036,12 @@ bool mp_play_frame()
 	g_actor->SetfHealth(_max(g_mp_health, 1.f) / 100.f);
 	g_actor->conditions().ClearWounds();
 	static u32 s_aim_t = 0;
-	if (g_mp_fire_held && !g_mp_dead && now - s_aim_t >= 33)
+	mp_reconcile(now);
+	// a knife strike and a throw take their direction later than the key press, from the state's motion mark
+	CInventoryItem* const active = g_actor->inventory().ActiveItem();
+	CHudItem* const hand = active ? active->cast_hud_item() : nullptr;
+	const bool striking = hand && !smart_cast<CWeaponMagazined*>(hand) && hand->GetState() > CHUDState::eLastBaseState;
+	if ((g_mp_fire_held || striking) && !g_mp_dead && now - s_aim_t >= 33)
 	{
 		s_aim_t = now;
 		mp_send_aim(g_actor);
@@ -949,6 +1065,7 @@ bool mp_play_frame()
 		{
 			s_log_t = now;
 			const Fvector& p = g_actor->Position();
+			mp_log_hud(now);
 			Msg("[mp] cl play t=%u f=%u power=%.3f gametime=%u tf=%.0f id=%u pos=(%.2f,%.2f,%.2f) server=(%.2f,%.2f,%.2f) yaw=%.2f pitch=%.2f mstate=0x%x corrections=%u",
 			    now, Device.dwFrame, g_actor->conditions().GetPower(), u32(Level().GetGameTime()), Level().GetGameTimeFactor(), g_actor->ID(), VPUSH(p), VPUSH(g_mp_avatar_pos), tyaw, pitch, ms, s_mp_corrections);
 		}
@@ -956,7 +1073,7 @@ bool mp_play_frame()
 	return true;
 }
 
-// test hooks: mp_key <action name, e.g. forward jump crouch sprint_toggle> <ms> ; mp_look <dx> <dy> (mouse deltas)
+// test hooks: mp_key <action name, e.g. forward jump crouch sprint_toggle> <ms> [start after ms] ; mp_look <dx> <dy> (mouse deltas)
 class CCC_MpInput : public IConsole_Command
 {
 	int m_mode; // 0 key, 1 look
@@ -972,12 +1089,12 @@ public:
 			if (sscanf(args, "%d %d", &dx, &dy) == 2 && g_actor) g_actor->IR_OnMouseMove(dx, dy);
 			return;
 		}
-		char name[32] = ""; u32 ms = 0;
-		sscanf(args, "%31s %u", name, &ms);
+		char name[32] = ""; u32 ms = 0, after = 0;
+		sscanf(args, "%31s %u %u", name, &ms, &after);
 		const EGameActions a = action_name_to_id(name);
 		const int dik = a == kNOTBINDED ? 0 : get_action_dik(a, 0);
-		if (!dik) { Log("!usage: mp_key <bound action> <ms>"); return; }
-		s_mp_keys.push_back({dik, ms, 0, 0});
+		if (!dik) { Log("!usage: mp_key <bound action> <ms> [start after ms]"); return; }
+		s_mp_keys.push_back({dik, ms, 0, 0, Device.dwTimeGlobal + after});
 		Msg("[mp] cl key %s %u ms", name, ms);
 	}
 };
