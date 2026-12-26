@@ -1019,7 +1019,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
     g_dedicated_server = true;
 #endif // DEDICATED_SERVER
 
-	// mp: headless workers get a server-style terminal instead of a splash/game window
+	// mp: headless: no splash, no window; a server-style terminal with -mp_console
 	if (strstr(GetCommandLine(), "-headless"))
 	{
 		mp_attach_console("Anomaly MP - level worker"); // prints its own banner (log is not up yet)
@@ -1036,6 +1036,8 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 #endif
 
 	// Title window
+	if (!g_mp_headless) // mp: the dialog is created visible and in the foreground
+	{
     logoWindow = CreateDialog(GetModuleHandle(NULL), MAKEINTRESOURCE(IDD_STARTUP), 0, logDlgProc);
    
 	HWND logoPicture = GetDlgItem(logoWindow, IDC_STATIC_LOGO);
@@ -1069,10 +1071,11 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 		y,
 		splashW,
 		splashH,
-		strstr(GetCommandLine(), "-headless") ? SWP_HIDEWINDOW : SWP_SHOWWINDOW // mp: no splash on headless workers
+		SWP_SHOWWINDOW
 	);
 
 	UpdateWindow(logoWindow);
+	}
 
 	// AVI
 	g_bIntroFinished = TRUE;

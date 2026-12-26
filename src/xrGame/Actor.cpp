@@ -2436,6 +2436,14 @@ void CActor::g_PerformDrop()
 	u16 s = inventory().GetActiveSlot();
 	if (inventory().SlotIsPersistent(s)) return;
 
+	if (MP_MIRROR()) // mp: ask the worker
+	{
+		NET_Packet P;
+		u_EventGen(P, GE_OWNERSHIP_REJECT, ID());
+		P.w_u16(pItem->object().ID());
+		u_EventSend(P);
+		return;
+	}
 	pItem->SetDropManual(TRUE);
 }
 

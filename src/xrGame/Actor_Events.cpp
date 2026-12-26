@@ -73,7 +73,7 @@ void CActor::OnEvent(NET_Packet& P, u16 type)
 			}
 			else
 			{
-				if (IsGameTypeSingle())
+				if (IsGameTypeSingle() && !MP_MIRROR()) // mp: the worker would drop it
 				{
 					NET_Packet P;
 					u_EventGen(P, GE_OWNERSHIP_REJECT, ID());
@@ -251,6 +251,7 @@ void CActor::OnEvent(NET_Packet& P, u16 type)
 
 			PIItem iitem = smart_cast<CInventoryItem*>(Obj);
 			R_ASSERT(iitem);
+			if (Obj->H_Parent() != this) break; // mp: it left our inventory after the request was made; an item of nobody in a slot crashes later
 
 			switch (type)
 			{
@@ -268,6 +269,7 @@ void CActor::OnEvent(NET_Packet& P, u16 type)
 				inventory().Ruck(iitem);
 				break; //2
 			case GEG_PLAYER_ITEM_EAT:
+				mp_ctx_scope _mp_ctx(MP_WORKER() && mp_is_avatar(ID()) ? ID() : 0); // mp: the item scripts see the player that eats
 				::luabind::functor<bool> funct;
 				if (iitem && ai().script_engine().functor("_G.CInventory__eat", funct))
 				{
@@ -281,6 +283,12 @@ void CActor::OnEvent(NET_Packet& P, u16 type)
 			} //switch
 		}
 		break; //1
+	case GE_MP_ITEM:
+		{
+			extern void mp_item_state(CActor*, NET_Packet&);
+			mp_item_state(this, P);
+		}
+		break;
 	case GEG_PLAYER_ACTIVATE_SLOT:
 		{
 			u16 slot_id;

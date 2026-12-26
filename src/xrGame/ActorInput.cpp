@@ -41,6 +41,7 @@
 
 extern u32 hud_adj_mode;
 extern BOOL g_mp_dead;
+void mp_send_use(u16 id);
 
 void CActor::IR_OnKeyboardPress(int cmd)
 {
@@ -555,6 +556,7 @@ void CActor::ActorUse()
 		{
 			if (!m_pInvBoxWeLookingAt->closed())
 			{
+				if (MP_MIRROR()) mp_send_use(m_pInvBoxWeLookingAt->ID());
 				pGameSP->StartCarBody(this, m_pInvBoxWeLookingAt);
 			}
 		}
@@ -577,6 +579,7 @@ void CActor::ActorUse()
 			::luabind::functor<bool> funct;
 			if (ai().script_engine().functor("_G.CActor__OnBeforePHCapture", funct))
 				b_allow = funct(object->lua_game_object(), b_allow);
+			if (MP_MIRROR()) b_allow = false; // mp: the worker's body would stay where it is
 
 			if (b_allow && !character_physics_support()->movement()->PHCapture())
 			{
@@ -607,9 +610,9 @@ void CActor::ActorUse()
 			{
 				if (pEntityAliveWeLookingAt->g_Alive())
 				{
-					TryToTalk();
+					if (!MP_MIRROR()) TryToTalk(); // mp: dialogs need the worker, not done yet
 				}
-				else if (!bCaptured)
+				else if (!bCaptured && !(MP_MIRROR() && smart_cast<CActor*>(pEntityAliveWeLookingAt))) // mp: not another player's body
 				{
 					//только если находимся в режиме single
 					CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());
@@ -620,7 +623,10 @@ void CActor::ActorUse()
 							if (pEntityAliveWeLookingAt->AlreadyDie() &&
 								pEntityAliveWeLookingAt->GetLevelDeathTime() + 3000 < Device.dwTimeGlobal)
 								// 99.9% dead
+							{
+								if (MP_MIRROR()) mp_send_use(pEntityAliveWeLookingAt->ID());
 								pGameSP->StartCarBody(this, m_pPersonWeLookingAt);
+							}
 						}
 					}
 				}

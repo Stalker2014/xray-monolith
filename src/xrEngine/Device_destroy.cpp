@@ -101,7 +101,7 @@ void CRenderDevice::Reset(bool precache)
 		seqResolutionChanged.Process(rp_ScreenResolutionChanged);
 	}
 
-	if (g_screenmode == 1)
+	if (g_screenmode == 1 && !g_mp_headless) // mp: not made visible
 	{
 		u32 w, h;
 		int monX, monY;

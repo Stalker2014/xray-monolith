@@ -59,7 +59,7 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
 	case GEG_PLAYER_ITEM2RUCK:
 	case GE_GRENADE_EXPLODE:
 		{
-			if (MP_WORKER() && type >= GEG_PLAYER_ITEM2SLOT && type <= GEG_PLAYER_ITEM2RUCK) mp_ForwardEvent(destination, P, MODE); // protocol 13.14: an avatar's own client
+			if (MP_WORKER() && type >= GEG_PLAYER_ITEM2SLOT && type <= GEG_PLAYER_ITEM2RUCK) mp_ForwardEvent(destination, P, MODE, false); // the other clients; an avatar's own client gets GE_MP_ITEM (13.18)
 			SendBroadcast(BroadcastCID, P, MODE);
 		}
 		break;

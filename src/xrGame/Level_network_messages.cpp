@@ -146,14 +146,14 @@ void CLevel::ClientReceive()
 				{
 					const float h = P->r_float();
 					const BOOL dead = (P->r_u8() & 1) ? TRUE : FALSE;
-					if (h != g_mp_health || dead != g_mp_dead) Msg("[mp] cl health %.0f -> %.0f%s", g_mp_health, h, dead ? " DEAD" : "");
+					if (iFloor(h) != iFloor(g_mp_health) || dead != g_mp_dead) Msg("[mp] cl health %.0f -> %.0f%s", g_mp_health, h, dead ? " DEAD" : "");
 					g_mp_health = h;
 					g_mp_dead = dead;
 				}
 				extern u16 g_mp_sv_slot;
 				if (P->r_elapsed() >= 1) g_mp_sv_slot = P->r_u8(); // weapon in the worker's hand, see mp_reconcile
 				extern void mp_own_vitals(NET_Packet&);
-				if (P->r_elapsed() >= 19) mp_own_vitals(*P);
+				if (P->r_elapsed() >= 27) mp_own_vitals(*P);
 			}
 			break;
 		case M_MP_CTRL:

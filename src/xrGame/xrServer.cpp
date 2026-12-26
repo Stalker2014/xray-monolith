@@ -47,7 +47,7 @@ xrClientData::xrClientData() :
 	mp_avatar_eid = 0xffff;
 	mp_aim_set = FALSE;
 	mp_play = mp_in_set = FALSE;
-	mp_own_sent = 0xffff;
+	mp_own_sent = mp_open = 0xffff;
 	mp_budget = 0.f;
 	mp_corr_t = 0;
 	mp_in_eid = 0xffff;
@@ -607,7 +607,8 @@ u32 xrServer::OnMessage(NET_Packet& P, ClientID sender) // Non-Zero means broadc
 		if (CL && CL->mp_remote) CL->mp_play = TRUE;
 		break;
 	case M_MP_TRADE:
-		if (CL && CL->mp_remote) mp_val_queue_event(CL, M_MP_TRADE, P);
+	case M_MP_USE:
+		if (CL && CL->mp_remote) mp_val_queue_event(CL, type, P);
 		break;
 	case M_EVENT:
 		{

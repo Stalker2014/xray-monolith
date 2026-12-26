@@ -167,6 +167,7 @@ public:
 
 	//скорость потери крови из всех открытых ран 
 	float BleedingSpeed();
+	float m_mp_bleeding = -1.f; // mp: on the client, the worker's value for our own actor (M_MP_AVATAR); the wounds are over there
 
 	CObject* GetWhoHitLastTime() { return m_pWho; }
 	u16 GetWhoHitLastTimeID() { return m_iWhoID; }

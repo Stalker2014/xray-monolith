@@ -170,17 +170,20 @@ HRESULT CInput::CreateInputDevice(LPDIRECTINPUTDEVICE8* device, GUID guidDevice,
 
 void CInput::SetAllAcquire(BOOL bAcquire)
 {
+	if (g_mp_headless) bAcquire = FALSE; // mp: here and below: the user's mouse and keyboard are not ours; mp_key and mp_look do not come through here
 	if (pMouse) bAcquire ? pMouse->Acquire() : pMouse->Unacquire();
 	if (pKeyboard) bAcquire ? pKeyboard->Acquire() : pKeyboard->Unacquire();
 }
 
 void CInput::SetMouseAcquire(BOOL bAcquire)
 {
+	if (g_mp_headless) bAcquire = FALSE;
 	if (pMouse) bAcquire ? pMouse->Acquire() : pMouse->Unacquire();
 }
 
 void CInput::SetKBDAcquire(BOOL bAcquire)
 {
+	if (g_mp_headless) bAcquire = FALSE;
 	if (pKeyboard) bAcquire ? pKeyboard->Acquire() : pKeyboard->Unacquire();
 }
 
@@ -189,7 +192,7 @@ BOOL b_altF4 = FALSE;
 
 void CInput::KeyUpdate()
 {
-	if (b_altF4) return;
+	if (b_altF4 || g_mp_headless) return;
 
 	HRESULT hr;
 	DWORD dwElements = KEYBOARDBUFFERSIZE;
@@ -433,6 +436,7 @@ BOOL CInput::iGetAsyncBtnState(int btn)
 
 void CInput::MouseUpdate()
 {
+	if (g_mp_headless) return;
 	HRESULT hr;
 	DWORD dwElements = MOUSEBUFFERSIZE;
 	auto od = std::make_unique<DIDEVICEOBJECTDATA[]>(MOUSEBUFFERSIZE);
@@ -743,6 +747,7 @@ void CInput::unacquire()
 
 void CInput::acquire(const bool& exclusive)
 {
+	if (g_mp_headless) return;
 	pKeyboard->SetCooperativeLevel(
 #ifdef INGAME_EDITOR
         Device.editor() ? Device.editor()->main_handle() :

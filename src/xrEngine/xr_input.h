@@ -80,6 +80,7 @@ public:
 
 	void iCapture(IInputReceiver* pc);
 	void iRelease(IInputReceiver* pc);
+	void mp_key_state(int dik, BOOL down) { if (dik >= 0 && dik < COUNT_KB_BUTTONS) KBState[dik] = down; } // mp: a key held by mp_key
 	BOOL iGetAsyncKeyState(int dik);
 	BOOL iGetAsyncBtnState(int btn);
 	void iGetLastMouseDelta(Ivector2& p) { p.set(offs[0], offs[1]); }
