@@ -153,6 +153,8 @@ void CLevel::ClientReceive()
 				}
 				extern u16 g_mp_sv_slot;
 				if (P->r_elapsed() >= 1) g_mp_sv_slot = P->r_u8(); // weapon in the worker's hand, see mp_reconcile
+				extern void mp_own_vitals(NET_Packet&);
+				if (P->r_elapsed() >= 19) mp_own_vitals(*P);
 			}
 			break;
 		case M_MP_CTRL:

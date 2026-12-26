@@ -314,7 +314,7 @@ void CActor::net_Import_Base(NET_Packet& P)
 	float health;
 	P.r_float(health);
 	//----------- for E3 -----------------------------
-	if (OnClient())SetfHealth(health);
+	if (OnClient() && !AlreadyDie()) SetfHealth(health); // mp: GE_DIE is final, the worker keeps the engine health of a dead avatar at 1
 	//------------------------------------------------
 	P.r_u32(N.dwTimeStamp);
 	if (MP_MIRROR()) N.dwTimeStamp = Level().timeServer(); // mp: arrival time, see g_mp_interp_delay
@@ -2045,6 +2045,7 @@ void CActor::mp_puppet_update(u32 DT)
 {
 	if (NET.empty() || !getEnabled() || !Ready() || !g_Alive())
 	{
+		if (!g_Alive()) m_pPhysics_support->in_shedule_Update(DT); // the corpse, as in the stock shedule_Update
 		inherited::shedule_Update(DT);
 		return;
 	}

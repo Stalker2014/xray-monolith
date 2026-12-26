@@ -289,7 +289,7 @@ void CEntityAlive::Hit(SHit* pHDS)
 	if (MP_WORKER() && HDS.who && mp_is_avatar(HDS.who->ID())) // mp: a player's real bullet landed (the legacy M_MP_FIRE path logs its own)
 		Msg("[mp] hit %s id=%u by avatar %u power=%.2f bone=%d health=%.2f", cNameSect().c_str(), ID(), HDS.who->ID(), HDS.power, (int)HDS.boneID, GetfHealth());
 
-	CWound* pWound = conditions().ConditionHit(&HDS);
+	CWound* pWound = MP_MIRROR() ? nullptr : conditions().ConditionHit(&HDS); // mp: health, power and wounds are the worker's
 	if (pWound && !pWound->GetDestroy())
 	{
 		if (ALife::eHitTypeBurn == HDS.hit_type || ALife::eHitTypeLightBurn == HDS.hit_type)
@@ -308,7 +308,7 @@ void CEntityAlive::Hit(SHit* pHDS)
 	//-------------------------------------------
 	inherited::Hit(&HDS);
 
-	if (g_Alive() && IsGameTypeSingle())
+	if (g_Alive() && IsGameTypeSingle() && !MP_MIRROR()) // mp: relations are worker state
 	{
 		CEntityAlive* EA = smart_cast<CEntityAlive*>(HDS.who);
 		if (EA && EA->g_Alive() && EA->ID() != ID())

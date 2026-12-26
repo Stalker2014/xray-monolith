@@ -925,6 +925,7 @@ private:
 
 public:
     float GetVisibility();
+    float mp_visibility_target() const;
     void SetVisibilityValue(float value);
     void SetVisibilityFromObject(u16 who_id, float value);
 

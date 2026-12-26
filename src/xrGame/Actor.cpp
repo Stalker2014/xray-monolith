@@ -21,6 +21,7 @@
 #include "character_info.h"
 #include "CustomOutfit.h"
 #include "actorcondition.h"
+#include "mp_player.h"
 #include "UIGameCustom.h"
 #include "../xrphysics/matrix_utils.h"
 #include "clsid_game.h"
@@ -553,7 +554,9 @@ struct playing_pred
 
 void CActor::Hit(SHit* pHDS)
 {
-	if (MP_MIRROR()) return; // mp: health and damage are the worker's (M_MP_AVATAR), a local fall or anomaly must not kill the client actor
+	extern u16 g_mp_dead_actor; // dead on the worker; set after this frame's events, so the hit that killed still shows
+	if (MP_MIRROR() && (Remote() || ID() == g_mp_dead_actor)) return; // ponytail: another player's reaction comes with the remote-players step (phase3.6-remote-players-design.md section 6)
+	const u32 mp_wish = mstate_wishful;
 	bool b_initiated = pHDS->aim_bullet; // physics strike by poltergeist
 
 	pHDS->aim_bullet = false;
@@ -667,6 +670,13 @@ void CActor::Hit(SHit* pHDS)
 
 		if (b_fireWound || b_initiated)
 			HitMark(HDS.damage(), HDS.dir, HDS.who, HDS.bone(), HDS.p_in_bone_space, HDS.impulse, HDS.hit_type);
+	}
+
+	if (MP_MIRROR()) // mp: all of the above is feedback, and so is what the base classes still do here (blood, stop or push); script callbacks, armour and health are the worker's (13.15)
+	{
+		Msg("[mp] cl hit id=%u type=%d power=%.3f by=%u shock=%d slow=%.2f sprint=%d->%d", ID(), (int)HDS.hit_type, HDS.damage(), HDS.whoID, m_sndShockEffector ? 1 : 0, m_hit_slowmo, mp_wish & mcSprint ? 1 : 0, mstate_wishful & mcSprint ? 1 : 0);
+		inherited::Hit(&HDS);
+		return;
 	}
 
 	if (IsGameTypeSingle())
@@ -957,7 +967,11 @@ void CActor::Die(CObject* who)
 		m_DangerSnd.stop();
 	}
 
-	if (IsGameTypeSingle())
+	if (IsGameTypeSingle() && this != g_actor)
+	{
+		// mp: another player's death (on the worker and on the other clients) is not our game over
+	}
+	else if (IsGameTypeSingle())
 	{
 		// demonized: First Person Death
 		if (firstPersonDeath) {
@@ -2114,6 +2128,16 @@ void SetActorVisibility(u16 who_id, float value)
     if (!IsGameTypeSingle())
         return;
 
+    if (MP_WORKER()) // mp: every avatar has its own meter, filled by CVisualMemoryManager::update; here the observer died or left
+    {
+        if (!fis_zero(value)) return;
+        xr_vector<u16> ids;
+        mp_player_ids(ids);
+        for (u16 id : ids)
+            if (CActor* a = mp_actor_of(id)) a->SetVisibilityFromObject(who_id, 0.f);
+        return;
+    }
+
     CActor* pActor = smart_cast<CActor*>(Level().CurrentViewEntity());
 
     if (!pActor)
@@ -2164,6 +2188,13 @@ float CActor::GetVisibility()
     }
 
     return m_visibility_cur;
+}
+
+float CActor::mp_visibility_target() const // mp: what GetVisibility moves towards; the client's own meter does the smoothing
+{
+    float v = 0.f;
+    for (const npc_visibility& n : m_npc_visibility) v = _max(v, n.value);
+    return v;
 }
 
 void CActor::SetVisibilityValue(float value)

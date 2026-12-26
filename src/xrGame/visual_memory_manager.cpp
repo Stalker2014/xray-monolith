@@ -21,6 +21,7 @@
 #include "ai_space.h"
 #include "profiler.h"
 #include "actor.h"
+#include "mp_player.h"
 #include "../xrEngine/camerabase.h"
 #include "gamepersistent.h"
 #include "actor_memory.h"
@@ -829,6 +830,20 @@ void CVisualMemoryManager::update(float time_delta)
 			}
 			else
 				SetActorVisibility(m_object->ID(), 0.f);
+		}
+
+		if (m_object && MP_WORKER()) // mp: the same for the visibility meter of each avatar (M_MP_AVATAR)
+		{
+			xr_vector<u16> ids;
+			mp_player_ids(ids);
+			for (u16 id : ids)
+			{
+				CActor* a = mp_actor_of(id);
+				if (!a) continue;
+				auto I = std::find_if(m_not_yet_visible_objects.begin(), m_not_yet_visible_objects.end(), CNotYetVisibleObjectPredicate(a));
+				const bool seen = I != m_not_yet_visible_objects.end() && m_object->is_relation_enemy(a);
+				a->SetVisibilityFromObject(m_object->ID(), seen ? clampr((*I).m_value / visibility_threshold(), 0.f, 1.f) : 0.f);
+			}
 		}
 
 	STOP_PROFILE

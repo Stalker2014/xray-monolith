@@ -6,6 +6,8 @@
 #include "script_engine_space.h"
 #include "level.h"
 #include "xrserver.h"
+#include "../xrCore/mp_systime.h"
+#include "mp_player.h"
 #include "ai_space.h"
 #include "game_sv_event_queue.h"
 #include "../xrEngine/XR_IOConsole.h"
@@ -791,6 +793,7 @@ void game_sv_GameState::OnEvent(NET_Packet& tNetPacket, u16 type, u32 time, Clie
 			}
 
 			OnHit(id_src, id_dest, tNetPacket);
+			if (MP_WORKER() && mp_is_avatar(id_dest)) m_server->mp_ForwardEvent(id_dest, tNetPacket, net_flags(TRUE, TRUE)); // 13.15: the victim's hit reaction
 			m_server->SendBroadcast(BroadcastCID, tNetPacket, net_flags(TRUE,TRUE));
 		}
 		break;

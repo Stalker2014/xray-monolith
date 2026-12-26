@@ -305,13 +305,23 @@ void CLevel::Send(NET_Packet& P, u32 dwFlags, u32 dwTimeout)
 {
 	if (IsDemoPlayStarted() || IsDemoPlayFinished()) return;
 	// mp: a client's own actor runs stock code that raises events and spawns; the worker refuses them (strikes, then a kick).
-	// Through: weapon keys, the wanted slot, blocked slots (13.13, 13.14). Looped back into our own queue, as the local server does in
+	// Through: weapon keys, the wanted slot, blocked slots, our own falls (13.13 to 13.15). Looped back into our own queue, as the local server does in
 	// single-player: the state changes of our own items, blocked slots and the sprint lock.
 	if (MP_MIRROR() && P.B.count >= 2)
 	{
 		const u16 type = *(u16*)P.B.data;
 		const u16 ev = type == M_EVENT && P.B.count >= 10 ? *(u16*)(P.B.data + 6) : 0xffff;
-		if ((ev == GE_WPN_STATE_CHANGE || ev == GEG_PLAYER_WEAPON_HIDE_STATE || ev == GEG_PLAYER_DISABLE_SPRINT) && mp_own_state(Objects.net_Find(*(u16*)(P.B.data + 8))))
+		bool fall = false; // our own landing: the reaction plays here at once, the damage is the worker's (13.15)
+		if (ev == GE_HIT)
+		{
+			extern bool mp_own_fall(u16 dest, NET_Packet P);
+			extern BOOL g_mp_dead;
+			extern u16 g_mp_dead_actor;
+			const u16 dest = *(u16*)(P.B.data + 8);
+			P.r_seek(10); // the payload
+			fall = !g_mp_dead && dest != g_mp_dead_actor && mp_own_fall(dest, P);
+		}
+		if (fall || ((ev == GE_WPN_STATE_CHANGE || ev == GEG_PLAYER_WEAPON_HIDE_STATE || ev == GEG_PLAYER_DISABLE_SPRINT) && mp_own_state(Objects.net_Find(*(u16*)(P.B.data + 8)))))
 		{
 			u32& stamp = *(u32*)(P.B.data + 2);
 			const u32 sent = stamp;
@@ -322,7 +332,7 @@ void CLevel::Send(NET_Packet& P, u32 dwFlags, u32 dwTimeout)
 			}
 			stamp = sent;
 		}
-		const bool input = ev == GE_INV_ACTION || ev == GEG_PLAYER_ACTIVATE_SLOT || ev == GEG_PLAYER_WEAPON_HIDE_STATE;
+		const bool input = fall || ev == GE_INV_ACTION || ev == GEG_PLAYER_ACTIVATE_SLOT || ev == GEG_PLAYER_WEAPON_HIDE_STATE;
 		if (!input && ev != GE_WPN_STATE_CHANGE && ev != GEG_PLAYER_DISABLE_SPRINT && (type == M_EVENT || type == M_EVENT_PACK || type == M_SPAWN || type == M_UPDATE))
 		{
 			static u32 n = 0;
