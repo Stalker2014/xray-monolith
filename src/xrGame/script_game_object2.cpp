@@ -7,6 +7,7 @@
 ////////////////////////////////////////////////////////////////////////////
 
 #include "pch_script.h"
+#include "../xrCore/mp_systime.h"
 #include "script_game_object.h"
 #include "script_game_object_impl.h"
 #include "ai_space.h"
@@ -856,6 +857,8 @@ void CScriptGameObject::reload_weapon()
 		if (it)
 		{
 			CWeapon* wpn = it->cast_weapon();
+			if (wpn && MP_MIRROR()) // mp: only keys reach the worker by themselves; the type goes along, the ammo wheel has just set it (13.16)
+				act->inventory().SendActionEvent(kWPN_NEXT, CMD_START | (u32(wpn->GetAmmoType()) + 1) << 8);
 			if (wpn)
 				wpn->Action(kWPN_RELOAD, CMD_START);
 		}

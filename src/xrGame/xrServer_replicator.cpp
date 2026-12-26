@@ -344,7 +344,24 @@ void xrServer::mp_ReplicateTo(xrClientData* CL)
 		SendTo(CL->ID, P, net_flags(TRUE, TRUE));
 		CL->mp_known[E->ID] = E;
 		if (cls == MPC_CHILD || cls == MPC_OWN) s_mp_child_ids.insert(E->ID);
-		if (cls == MPC_OWN) CL->mp_own.insert(E->ID);
+		if (cls == MPC_OWN)
+		{
+			CL->mp_own.insert(E->ID);
+			// The spawn record does not say where the item is, the client puts it where a picked up one goes: name the slot of those that go to the backpack
+			CInventoryItem* ii = smart_cast<CInventoryItem*>(Level().Objects.net_Find(E->ID));
+			if (ii && ii->RuckDefault() && ii->CurrPlace() == eItemPlaceSlot)
+			{
+				NET_Packet Q;
+				Q.w_begin(M_EVENT);
+				Q.w_u32(Level().timeServer());
+				Q.w_u16(GEG_PLAYER_ITEM2SLOT);
+				Q.w_u16(CL->mp_avatar_eid);
+				Q.w_u16(E->ID);
+				Q.w_u16(ii->CurrSlot());
+				Q.w_u8(1); // do not activate
+				SendTo(CL->ID, Q, net_flags(TRUE, TRUE));
+			}
+		}
 		Msg("[mp] rep -> 0x%08x spawn id=%u %s class=%d pos=(%.1f,%.1f,%.1f) bytes=%u", CL->ID.value(), E->ID,
 		    E->name_replace(), cls, E->o_Position.x, E->o_Position.y, E->o_Position.z, P.B.count);
 	}

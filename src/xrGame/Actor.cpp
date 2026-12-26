@@ -1012,7 +1012,7 @@ void CActor::Die(CObject* who)
 		}*/
 		/* avo: end */
 
-		start_tutorial("game_over");
+		if (!MP_MIRROR()) start_tutorial("game_over"); // mp: the worker respawns us
 	}
 	else
 	{
