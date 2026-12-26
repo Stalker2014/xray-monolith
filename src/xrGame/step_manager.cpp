@@ -204,7 +204,7 @@ void CStepManager::update(bool b_hud_view)
 				CGameObject* object = smart_cast<CGameObject*>(m_object);
              if (b_play_sound && is_on_ground() && object)
 				{
-					if (object->ID() == 0)
+					if (object->ID() == 0 || object == Level().CurrentEntity()) // mp: a client's own actor has another id
 					{
 						SGameMtl* mt = GMLib.GetMaterialByID(mtl_pair->GetMtl1());
 						if (mt)

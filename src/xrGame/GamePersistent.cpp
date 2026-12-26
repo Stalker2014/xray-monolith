@@ -1041,7 +1041,7 @@ void CGamePersistent::LoadTitle(bool change_tip, shared_str map_name)
 
 bool CGamePersistent::CanBePaused()
 {
-	return IsGameTypeSingle() || (g_pGameLevel && Level().IsDemoPlay());
+	return (IsGameTypeSingle() && !MP_MIRROR()) || (g_pGameLevel && Level().IsDemoPlay()); // mp: a client cannot stop the server's world (menu, alt-tab, pause key, scripts)
 }
 
 void CGamePersistent::SetPickableEffectorDOF(bool bSet)

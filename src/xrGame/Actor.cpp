@@ -2266,12 +2266,11 @@ void CActor::renderable_Render()
 	// mp: a replicated avatar is somebody else's body. The first-person legs/shadow path below creates models and calls Lua
 	// (player_legs_controller__OnCreateLegs) from the render phase, which runs concurrently with the parallel Lua GC thread
 	// (CLevel::LuaGC): that corrupted the Lua heap and crashed the mirror in gc_traverse_* after avatar respawns.
-	// (our own local actor takes it too: the legs/shadow path below is the same hazard, and it is skipped for it as well)
-	if (MP_MIRROR())
+	// Our own local actor takes the stock path: CLevel::OnFrame keeps the parallel GC off on a mirror.
+	if (MP_MIRROR() && Remote())
 	{
-		if (Remote()) inherited::renderable_Render();
-		// our own first person: the HUD draws the weapon, drawing the held world model too shows two guns
-		if (Remote() || cam_active != eacFirstEye) CInventoryOwner::renderable_Render();
+		inherited::renderable_Render();
+		CInventoryOwner::renderable_Render();
 		return;
 	}
 

@@ -171,8 +171,7 @@ static const char* check_event(xrServer* S, u16 av, u16 ev, u16 dest, NET_Packet
 		{ // the weapon keys of a playing client, run by the stock CActor::OnEvent on its avatar (13.13): u16 cmd, u32 flags, 2 x s32 seeds
 			if (dest != av || P.r_elapsed() != 14) return "bad input action";
 			const u16 cmd = P.r_u16();
-			if (!((cmd >= kWPN_1 && cmd <= kWPN_6) || cmd == kWPN_NEXT || cmd == kWPN_FIRE || cmd == kWPN_ZOOM || cmd == kWPN_RELOAD || cmd == kWPN_FUNC ||
-			      cmd == kWPN_FIREMODE_NEXT || cmd == kWPN_FIREMODE_PREV))
+			if (!mp_inv_action_allowed(cmd))
 				return why("input action %u not allowed", (u32)cmd);
 			return nullptr;
 		}

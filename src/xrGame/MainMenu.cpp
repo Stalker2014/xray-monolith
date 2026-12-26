@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MainMenu.h"
+#include "../xrCore/mp_systime.h"
 #include "UI/UIDialogWnd.h"
 #include "ui/UIMessageBoxEx.h"
 #include "UI3dStatic.h"
@@ -183,7 +184,7 @@ void CMainMenu::Activate(bool bActivate)
 		(m_screenshotFrame == Device.dwFrame + 1))
 		return;
 
-	bool b_is_single = IsGameTypeSingle();
+	bool b_is_single = IsGameTypeSingle() && !MP_MIRROR(); // mp: the server's world goes on behind the menu
 
 	if (g_dedicated_server && bActivate) return;
 
