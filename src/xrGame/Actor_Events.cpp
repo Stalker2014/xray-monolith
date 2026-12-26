@@ -4,6 +4,7 @@
 #include "actor.h"
 #include "customdetector.h"
 #include "weapon.h"
+#include "WeaponMagazined.h"
 #include "artefact.h"
 #include "scope.h"
 #include "silencer.h"
@@ -174,6 +175,19 @@ void CActor::OnEvent(NET_Packet& P, u16 type)
 			}
 
 			mp_ctx_scope _mp_ctx(MP_WORKER() && mp_is_avatar(ID()) ? ID() : 0); // mp: script hooks of the weapon input see this player
+			if (MP_WORKER() && cmd == kWPN_NEXT && (flags & CMD_START) && (flags >> 8)) // mp: a client's ammo wheel (13.16), the calls of UIWheelAmmo:OnAmmo in item_weapon.script
+			{
+				CWeaponMagazined* w = smart_cast<CWeaponMagazined*>(inventory().ActiveItem());
+				const u32 ammo = (flags >> 8) - 1;
+				if (w && !w->IsPending() && ammo < w->m_ammoTypes.size() && inventory().GetAny(w->m_ammoTypes[ammo].c_str()))
+				{
+					Msg("[mp] sv avatar %u ammo type %u -> %u (%s)", ID(), w->GetAmmoType(), ammo, w->m_ammoTypes[ammo].c_str());
+					if (ammo != w->GetAmmoType()) w->UnloadMagazine(true);
+					w->SetAmmoType(u8(ammo));
+					w->Action(kWPN_RELOAD, CMD_START);
+				}
+				break;
+			}
 			if (flags & CMD_START)
 			{
 				if (cmd == kWPN_ZOOM)

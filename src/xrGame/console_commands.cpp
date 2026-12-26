@@ -947,6 +947,7 @@ bool mp_own_fall(u16 dest, NET_Packet P)
 	return H.whoID == dest && (H.hit_type == ALife::eHitTypeStrike || H.hit_type == ALife::eHitTypeRadiation); // radiation: landed on an injurious material
 }
 
+static float s_mp_vis = 0.f; // test log
 // tail of M_MP_AVATAR (13.15): the worker's values for what our actor also simulates, and the visibility meter only it can fill
 void mp_own_vitals(NET_Packet& P)
 {
@@ -957,7 +958,7 @@ void mp_own_vitals(NET_Packet& P)
 	c.SetRadiation(radiation);
 	c.SetPsyHealth(psy);
 	c.SetSatiety(satiety);
-	g_actor->SetVisibilityValue(visibility);
+	g_actor->SetVisibilityValue(s_mp_vis = visibility);
 	static u16 s_id = 0xffff;
 	static float s_lost = 0.f; // a running total: a lost or late packet does not matter
 	if (s_id != id) { s_id = id; s_lost = 0.f; }
@@ -991,8 +992,8 @@ static void mp_reconcile(u32 now)
 	// idle, its fidget and the aim animations are one state: the worker does not fidget
 	auto base = [w](u32 s) { return s == CHUDState::eBore || (w && (s == CWeapon::eAimStart || s == CWeapon::eAimEnd)) ? u32(CHUDState::eIdle) : s; };
 	const u32 mine = h ? base(h->GetState()) : 0, sv = h ? base(h->m_mp_sv_state) : 0;
-	const u32 key[] = {want, have, g_mp_sv_slot, h ? h->object().ID() : 0xffffu, mine, sv, u32(h ? h->m_mp_sv_ammo : 0)};
-	static u32 s_key[7], s_t = 0;
+	const u32 key[] = {want, have, g_mp_sv_slot, h ? h->object().ID() : 0xffffu, mine, sv, u32(h ? h->m_mp_sv_ammo : 0), w ? u32(w->GetAmmoElapsed()) | u32(w->GetAmmoType()) << 16 : 0u};
+	static u32 s_key[8], s_t = 0;
 	if (have != want || memcmp(key, s_key, sizeof(key))) { CopyMemory(s_key, key, sizeof(key)); s_t = now; return; }
 	if (now - s_t < Level().GetStatistic().getPing() + 400) return;
 
@@ -1009,9 +1010,9 @@ static void mp_reconcile(u32 now)
 	}
 	if (!h || h->m_mp_sv_state == 0xff) return;
 	const bool busy = mine > CHUDState::eLastBaseState, idle = mine == CHUDState::eIdle, sv_idle = sv == CHUDState::eIdle;
-	if (smart_cast<CWeaponMagazined*>(w) && (idle || busy) && sv_idle && w->GetAmmoElapsed() != h->m_mp_sv_ammo && h->m_mp_sv_ammo >= 0)
+	if (smart_cast<CWeaponMagazined*>(w) && (idle || busy) && sv_idle && (w->GetAmmoElapsed() != h->m_mp_sv_ammo || w->GetAmmoType() != h->m_mp_sv_ammo_type) && h->m_mp_sv_ammo >= 0)
 	{
-		Msg("[mp] cl reconcile ammo %s %d -> %d", w->cNameSect().c_str(), w->GetAmmoElapsed(), h->m_mp_sv_ammo);
+		Msg("[mp] cl reconcile ammo %s %d -> %d type %u -> %u", w->cNameSect().c_str(), w->GetAmmoElapsed(), h->m_mp_sv_ammo, w->GetAmmoType(), h->m_mp_sv_ammo_type);
 		w->SetAmmoType(h->m_mp_sv_ammo_type);
 		w->SetAmmoElapsed(h->m_mp_sv_ammo);
 	}
@@ -1071,11 +1072,24 @@ bool mp_play_frame()
 		}
 		return false;
 	}
-	// health is the worker's; keep the local actor alive (death and respawn are driven by the worker)
-	g_actor->SetfHealth(_max(g_mp_health, 1.f) / 100.f);
-	g_actor->conditions().ClearWounds();
+	static u16 s_id = 0xffff;
+	static u32 s_new_t = 0;
+	if (s_id != g_actor->ID()) { s_id = g_actor->ID(); s_new_t = now; }
+	if (now - s_new_t < 500) g_mp_dead = FALSE; // the flag has no id and comes unreliably: this early it is still about the actor before this one
 	static u32 s_aim_t = 0;
 	mp_reconcile(now);
+	if (g_mp_dead && g_actor->g_Alive()) // the worker decides it, then as in single-player: script callback, stock death (ragdoll, camera, sound); it respawns us too
+	{
+		Msg("[mp] cl own death id=%u t=%u", g_actor->ID(), now);
+		g_actor->callback(GameObject::eActorBeforeDeath)(g_actor->ID());
+		g_actor->Die(g_actor);
+	}
+	else if (!g_mp_dead)
+	{
+		// health is the worker's
+		g_actor->SetfHealth(_max(g_mp_health, 1.f) / 100.f);
+		g_actor->conditions().ClearWounds();
+	}
 	static bool s_kick = false; // test log: the camera kick of a hit
 	const bool kick = !!g_actor->Cameras().GetCamEffector((ECamEffectorType)effFireHit);
 	if (kick && !s_kick) Msg("[mp] cl hit camera effector");
@@ -1110,7 +1124,7 @@ bool mp_play_frame()
 			const Fvector& p = g_actor->Position();
 			mp_log_hud(now);
 			CActorCondition& c = g_actor->conditions();
-			Msg("[mp] cl vitals hp=%.1f rad=%.3f psy=%.3f sat=%.3f vis=%.2f", g_mp_health, c.GetRadiation(), c.GetPsyHealth(), c.GetSatiety(), g_actor->GetVisibility());
+			Msg("[mp] cl vitals hp=%.1f rad=%.3f psy=%.3f sat=%.3f vis=%.2f meter=%.2f", g_mp_health, c.GetRadiation(), c.GetPsyHealth(), c.GetSatiety(), s_mp_vis, g_actor->GetVisibility()); // the meter moves only while its HUD icon is shown (an option)
 			Msg("[mp] cl play t=%u f=%u power=%.3f gametime=%u tf=%.0f id=%u pos=(%.2f,%.2f,%.2f) server=(%.2f,%.2f,%.2f) yaw=%.2f pitch=%.2f mstate=0x%x corrections=%u",
 			    now, Device.dwFrame, g_actor->conditions().GetPower(), u32(Level().GetGameTime()), Level().GetGameTimeFactor(), g_actor->ID(), VPUSH(p), VPUSH(g_mp_avatar_pos), tyaw, pitch, ms, s_mp_corrections);
 		}

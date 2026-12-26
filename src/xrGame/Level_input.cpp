@@ -158,6 +158,26 @@ extern bool g_block_all_except_movement;
 
 extern string_path g_last_saved_game;
 
+// mp: a playing client has no inventory screens yet, and the stock UI and key scripts behind the other actions need alife: only movement, look, weapon,
+// menu / console / screenshot keys and those of the scripts that mp_client.script runs get through (remove with the UI step).
+// Press, hold and release alike: the stock scripts act on the release.
+static bool mp_key_blocked(int key)
+{
+	const EGameActions a = get_binded_action(key);
+	if (!MP_MIRROR() || !g_actor || a < kCAM_1) return false;
+	if (key >= DIK_1 && key <= DIK_9 && CurrentGameUI() && CurrentGameUI()->TopInputReceiver()) return false; // the ammo wheel picks by number
+	if ((a >= kWPN_1 && a <= kWPN_6) || a == kWPN_NEXT || (a >= kWPN_FIRE && a <= kWPN_FIREMODE_NEXT)) return false;
+	switch (a)
+	{
+	case kQUIT: case kCONSOLE: case kSCREENSHOT: case kPAUSE: case kFREELOOK: case kSAFEMODE: case kDETECTOR:
+	case kTORCH: case kNIGHT_VISION:
+	case kCAM_ZOOM_IN: case kCAM_ZOOM_OUT: case kCUSTOM6: // actor_effects.script: wipe the mask, item animations on / off, HUD on / off
+	case kCUSTOM14: // item_device.script: dosimeter
+		return false;
+	}
+	return true;
+}
+
 void CLevel::IR_OnKeyboardPress(int key)
 {
 	if (Device.dwPrecacheFrame)
@@ -167,11 +187,7 @@ void CLevel::IR_OnKeyboardPress(int key)
 
 	EGameActions _curr = get_binded_action(key);
 
-	// mp: a playing client has no inventory screens yet, and the stock UI and key scripts behind the other actions need db.actor and alife:
-	// only movement, look, weapon and the menu / console / screenshot keys get through (remove with the UI step)
-	const bool mp_weapon_key = (_curr >= kWPN_1 && _curr <= kWPN_6) || _curr == kWPN_NEXT || (_curr >= kWPN_FIRE && _curr <= kWPN_FIREMODE_NEXT);
-	if (MP_MIRROR() && g_actor && !(_curr < kCAM_1 || mp_weapon_key || _curr == kQUIT || _curr == kCONSOLE || _curr == kSCREENSHOT || _curr == kPAUSE || _curr == kFREELOOK || _curr == kSAFEMODE || _curr == kDETECTOR))
-		return;
+	if (mp_key_blocked(key)) return;
 
     if (_curr == kEDITOR)
     {
@@ -579,7 +595,7 @@ void CLevel::IR_OnKeyboardPress(int key)
 
 void CLevel::IR_OnKeyboardRelease(int key)
 {
-	if (!bReady) return;
+	if (!bReady || mp_key_blocked(key)) return;
 
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_release", funct))
@@ -614,6 +630,8 @@ void CLevel::IR_OnKeyboardRelease(int key)
 
 void CLevel::IR_OnKeyboardHold(int key)
 {
+	if (mp_key_blocked(key)) return;
+
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_hold", funct))
     {

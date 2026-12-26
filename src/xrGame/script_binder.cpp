@@ -16,6 +16,9 @@
 #include "gameobject.h"
 #include "level.h"
 #include "../xrCore/mp_systime.h"
+#include "Actor.h"
+
+extern CActor* g_actor;
 
 // comment next string when commiting
 //#define DBG_DISABLE_SCRIPTS
@@ -88,15 +91,16 @@ void CScriptBinder::reload(LPCSTR section)
 #endif // DEBUG_MEMORY_MANAGER
 #ifndef DBG_DISABLE_SCRIPTS
 	VERIFY(!m_object);
-	if (MP_MIRROR()) return; // mp: replicas run no gameplay scripts
-	if (!pSettings->line_exist(section, "script_binding"))
+	LPCSTR binding = READ_IF_EXISTS(pSettings, r_string, section, "script_binding", nullptr);
+	if (MP_MIRROR()) binding = this == static_cast<CScriptBinder*>(g_actor) ? "mp_client.bind" : nullptr; // mp: replicas run no gameplay scripts; our own actor has the client's script host
+	if (!binding)
 		return;
 
 	::luabind::functor<void> lua_function;
-	if (!ai().script_engine().functor(pSettings->r_string(section, "script_binding"), lua_function))
+	if (!ai().script_engine().functor(binding, lua_function))
 	{
 		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "function %s is not loaded!",
-		                                pSettings->r_string(section, "script_binding"));
+		                                binding);
 		return;
 	}
 

@@ -756,6 +756,7 @@ void CLevel::ProcessGameEvents()
 
 			auto wait = [&]() { xrSRWLockGuard g(prefetch_lock); game_events->queue.push_back(*it++); };
 			if (ID == M_EVENT && s_mp_postponed.count(dest)) { wait(); continue; }
+			if (ID == M_EVENT && type >= GEG_PLAYER_ITEM2SLOT && type <= GEG_PLAYER_ITEM2RUCK && P.r_elapsed() >= 2 && s_mp_postponed.count(*(u16*)(P.B.data + P.r_tell()))) { wait(); continue; } // mp: so does what is done with an item
 
 //AVO: spawn antifreeze implementation, originally by alpet, reritten by demonized
 #ifdef SPAWN_ANTIFREEZE
