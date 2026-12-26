@@ -67,7 +67,8 @@ public:
 	u16 mp_avatar_eid; // entity id of this client's own avatar (replicated back only to a playing client, as its local actor)
 	Fvector mp_aim_o, mp_aim_d; // M_MP_AIM: weapon origin / direction of the playing client (13.13), applied to the avatar actor on the main thread
 	BOOL mp_aim_set;
-	xr_set<u16> mp_own; // own avatar's items this client has (MPC_OWN, part of mp_known)
+	struct mp_held_t { u16 parent, slot; };
+	xr_map<u16, mp_held_t> mp_held; // known items that have an owner on the client (part of mp_known): the owner there, and the slot last sent
 	// mp: playable client (docs/protocol.md 13.12). Set by the net thread, consumed on the main thread like mp_req.
 	BOOL mp_play; // sent M_MP_CTRL: wants its own actor spawned and corrections
 	u16 mp_own_sent; // entity id of the own actor this client was sent (0xffff none)

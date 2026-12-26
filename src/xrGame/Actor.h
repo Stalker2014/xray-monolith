@@ -313,6 +313,7 @@ public:
 	// mp (worker): where this avatar's weapon fires from and to, sent by its client (M_MP_AIM); used by g_fireParams
 	Fvector m_mp_aim_o{}, m_mp_aim_d{};
 	// mp: the input state that travels in M_MP_MOVE (the playing client reads it, the worker writes it onto the avatar)
+	static const u16 MP_MSTATE_TORCH = 1 << 15; // travels with the mc* flags (they end at bit 14): the player's torch is lit. The server does not light its own copy, the stock torch script there would put it out
 	void mp_input_get(float& model_yaw, float& torso_yaw, float& pitch, u16& mstate) const
 	{
 		model_yaw = r_model_yaw;
@@ -663,6 +664,7 @@ protected:
 	void CalculateInterpolationParams();
 	//---------------------------------------------
 	virtual void make_Interpolation();
+	void mp_apply_slot(u16 slot); // mp: the same replica's item in hand
 	void mp_puppet_update(u32 DT); // mp: mirror replica of a remote player avatar (snapshot interpolation, no physics sync)
 #ifdef DEBUG
     //---------------------------------------------

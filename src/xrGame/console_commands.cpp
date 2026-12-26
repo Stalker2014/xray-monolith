@@ -6,6 +6,7 @@
 #include "../xrEngine/customhud.h"
 #include "player_hud.h"
 #include "WeaponMagazined.h"
+#include "torch.h"
 #include "../xrEngine/fdemorecord.h"
 #include "../xrEngine/fdemoplay.h"
 #include "xrMessages.h"
@@ -1108,6 +1109,8 @@ bool mp_play_frame()
 		s_send_t = now;
 		float myaw, tyaw, pitch; u16 ms;
 		g_actor->mp_input_get(myaw, tyaw, pitch, ms);
+		CTorch* const torch = smart_cast<CTorch*>(g_actor->inventory().ItemFromSlot(TORCH_SLOT));
+		if (torch && torch->torch_active()) ms |= CActor::MP_MSTATE_TORCH;
 		NET_Packet P;
 		P.w_begin(M_MP_MOVE);
 		P.w_vec3(g_actor->Position());

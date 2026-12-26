@@ -742,6 +742,8 @@ void CLevel::ProcessGameEvents()
 
 	// Game events
 	{
+		static xr_set<u16> held; // mp: ids whose spawn waits in this call until the object that had the id before is gone
+		held.clear();
 		for (auto it = events_to_process.begin(); it != events_to_process.end(); )
 		{
 			PROF_EVENT("ProcessGameEvents game_events queue", PROF_CAT(GameLogic));
@@ -755,8 +757,9 @@ void CLevel::ProcessGameEvents()
 			it->implication(P);
 
 			auto wait = [&]() { xrSRWLockGuard g(prefetch_lock); game_events->queue.push_back(*it++); };
-			if (ID == M_EVENT && s_mp_postponed.count(dest)) { wait(); continue; }
-			if (ID == M_EVENT && type >= GEG_PLAYER_ITEM2SLOT && type <= GEG_PLAYER_ITEM2RUCK && P.r_elapsed() >= 2 && s_mp_postponed.count(*(u16*)(P.B.data + P.r_tell()))) { wait(); continue; } // mp: so does what is done with an item
+			auto waits = [&](u16 id) { return s_mp_postponed.count(id) || held.count(id); };
+			if (ID == M_EVENT && waits(dest)) { wait(); continue; }
+			if (ID == M_EVENT && ((type >= GEG_PLAYER_ITEM2SLOT && type <= GEG_PLAYER_ITEM2RUCK) || type == GE_DESTROY_REJECT) && P.r_elapsed() >= 2 && waits(*(u16*)(P.B.data + P.r_tell()))) { wait(); continue; } // mp: so does what is done with an item
 
 //AVO: spawn antifreeze implementation, originally by alpet, reritten by demonized
 #ifdef SPAWN_ANTIFREEZE
@@ -780,6 +783,8 @@ void CLevel::ProcessGameEvents()
 					shared_str section;
 					u16 obj_id = GetSpawnInfo(P, parent_id, section);
 					if (s_mp_postponed.count(obj_id)) { wait(); continue; }
+					CObject* was = MP_MIRROR() ? Objects.net_Find(obj_id) : nullptr;
+					if ((was && was->getDestroy()) || held.count(parent_id)) { held.insert(obj_id); wait(); continue; }
 
 					static auto isValidToPrefetch = [](u16 parent_id, shared_str& section, u16 obj_id, NET_Packet& P) {
 						if (pSettings->line_exist("spawn_antifreeze_ignore", section))

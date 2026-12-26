@@ -27,6 +27,7 @@
 #include "Grenade.h"
 #include "WeaponMagazined.h"
 #include "WeaponKnife.h"
+#include "torch.h"
 #include "CustomOutfit.h"
 
 #include "actor_anim_defs.h"
@@ -377,7 +378,8 @@ void CActor::net_Import_Base(NET_Packet& P)
 	if (OnClient())
 		//------------------------------------------------
 	{
-		if (ActiveSlot == NO_ACTIVE_SLOT) inventory().SetActiveSlot(NO_ACTIVE_SLOT);
+		if (MP_MIRROR()) mp_apply_slot(ActiveSlot); // CInventory::Activate does nothing for somebody else's actor
+		else if (ActiveSlot == NO_ACTIVE_SLOT) inventory().SetActiveSlot(NO_ACTIVE_SLOT);
 		else
 		{
 			if (inventory().GetActiveSlot() != u16(ActiveSlot))
@@ -397,7 +399,7 @@ void CActor::net_Import_Base(NET_Packet& P)
 	else
 	{
 		NET.push_back(N);
-		if (NET.size() > 5) NET.pop_front();
+		if (NET.size() > (MP_MIRROR() ? 12u : 5u)) NET.pop_front(); // mp: 20 a second, played back g_mp_interp_delay late
 	}
 	//-----------------------------------------------
 	net_Import_Base_proceed();
@@ -2035,6 +2037,25 @@ void CActor::On_B_NotCurrentEntity()
 };
 
 
+// Runs with every update record, so it retries until the item is there. Only the item itself: its state (draw, holster, fire, ...) comes as events (13.8).
+void CActor::mp_apply_slot(u16 slot)
+{
+	CInventory& inv = inventory();
+	if (Local() || !g_Alive() || slot > inv.LastSlot()) return;
+	PIItem it = slot == NO_ACTIVE_SLOT ? nullptr : inv.ItemFromSlot(slot);
+	CHudItem* h = it ? it->cast_hud_item() : nullptr;
+	if (slot != NO_ACTIVE_SLOT && !h) return;
+	if (inv.GetActiveSlot() == slot && (!h || h->IsHidden() || it->object().getVisible())) return; // hiding it made it invisible, the next draw may come without a slot change
+	inv.SetActiveSlot(slot);
+	if (!h) return;
+	const u32 state = h->GetState();
+	h->OnActiveItem();
+	h->SetState(state); // a grenade starts idle here, but its draw may have begun
+	h->SetNextState(state);
+	it->object().setVisible(TRUE);
+	it->object().setEnabled(TRUE);
+}
+
 // mp: a remote player avatar on a mirror. The server only exports position/yaw/state (no physics bones in the single game
 // type), so play the snapshots back like the replicated NPCs: arrival-stamped, fixed delay, capped extrapolation.
 // ponytail: walk animation is inferred from the interpolated speed (the avatar has no input state on the worker).
@@ -2051,10 +2072,15 @@ void CActor::mp_puppet_update(u32 DT)
 	net_update& B = NET.back();
 	if (NET.size() >= 2 && t <= B.dwTimeStamp)
 	{
-		net_update& A = NET[0];
-		const u32 d2 = B.dwTimeStamp - A.dwTimeStamp;
-		NET_Last = B; // net_update::lerp is a stub for actors
-		NET_Last.p_pos.lerp(A.p_pos, B.p_pos, t <= A.dwTimeStamp ? 0.f : (d2 ? float(t - A.dwTimeStamp) / float(d2) : 1.f));
+		net_update &A = NET[0], &N = NET[1]; // the two samples around t
+		const u32 d2 = N.dwTimeStamp - A.dwTimeStamp;
+		const float k = t <= A.dwTimeStamp ? 0.f : (d2 ? _min(float(t - A.dwTimeStamp) / float(d2), 1.f) : 1.f);
+		NET_Last = N; // net_update::lerp is a stub for actors
+		NET_Last.mstate = A.mstate;
+		NET_Last.p_pos.lerp(A.p_pos, N.p_pos, k);
+		NET_Last.o_model = angle_lerp(A.o_model, N.o_model, k);
+		NET_Last.o_torso.yaw = angle_lerp(A.o_torso.yaw, N.o_torso.yaw, k);
+		NET_Last.o_torso.pitch = angle_lerp(A.o_torso.pitch, N.o_torso.pitch, k);
 	}
 	else
 	{
@@ -2074,33 +2100,47 @@ void CActor::mp_puppet_update(u32 DT)
 	prev = NET_Last.p_pos;
 	// a playing client's avatar carries its input state (model yaw, torso angles, mstate); scripted ones (mp_goto, bots) do not,
 	// so their walk animation and heading are inferred from the interpolated speed
-	const u32 in = NET.back().mstate & (mcAnyMove | mcCrouch | mcAccel | mcSprint | mcJump | mcFall | mcLanding | mcLanding2 | mcLookout);
+	const u32 in = NET_Last.mstate & (mcAnyMove | mcAnyState | mcTurn | mcJump | mcFall | mcLanding | mcLanding2 | mcLookout);
 	if (in || speed <= 0.5f)
 	{
 		mstate_real = mstate_wishful = in;
-		r_model_yaw = angle_normalize(NET.back().o_model);
+		r_model_yaw = angle_normalize(NET_Last.o_model);
 	}
 	else
 	{
 		mstate_real = mstate_wishful = speed > 6.f ? (mcFwd | mcAccel) : mcFwd;
 		r_model_yaw = atan2f(-d.x, d.z);
 	}
-	r_torso.yaw = unaffected_r_torso.yaw = NET.back().o_torso.yaw;
-	r_torso.pitch = unaffected_r_torso.pitch = NET.back().o_torso.pitch;
-	Fmatrix M;
-	M.rotateY(-r_model_yaw); // the stock actor's sign (CActor::g_Orientate)
-	M.c = NET_Last.p_pos;
-	XFORM().set(M);
+	r_torso.yaw = NET_Last.o_torso.yaw;
+	r_torso.pitch = NET_Last.o_torso.pitch;
+	unaffected_r_torso.yaw = NET.back().o_torso.yaw; // shots play when they arrive, not with the body's delay: they follow the newest aim (g_fireParams)
+	unaffected_r_torso.pitch = NET.back().o_torso.pitch;
+	Position().set(NET_Last.p_pos);
+	if (CurrentHeight < 0.f) CurrentHeight = CameraHeight(); // speed of the lean; the camera sets it for our own actor
+	g_Orientate(mstate_real, dt);
+	r_torso.roll = r_torso_tgt_roll; // lean (our own actor's camera does this)
 	if (character_physics_support()->movement()->CharacterExist())
 	{
 		character_physics_support()->movement()->SetPosition(NET_Last.p_pos);
 		character_physics_support()->movement()->SetVelocity(0.f, 0.f, 0.f);
 	}
+	CInventoryItem* const it = inventory().ActiveItem();
+	CWeapon* const W = smart_cast<CWeapon*>(it);
+	SetZoomAimingMode(W && W->IsZoomed());
+	CTorch* const torch = smart_cast<CTorch*>(inventory().ItemFromSlot(TORCH_SLOT));
+	const bool lit = !!(NET.back().mstate & MP_MSTATE_TORCH);
+	if (torch && torch->torch_active() != lit) torch->Switch(lit);
 	g_SetAnimation(mstate_real);
-	static xr_map<u16, u32> s_log_t; // ponytail: verification log, once a second per avatar replica
-	if (Device.dwTimeGlobal - s_log_t[ID()] >= 1000)
+	static xr_map<u16, u32> s_log_t; // ponytail: verification log, twice a second per avatar replica
+	if (Device.dwTimeGlobal - s_log_t[ID()] >= 500)
 	{
 		s_log_t[ID()] = Device.dwTimeGlobal;
+		CHudItem* const h = it ? it->cast_hud_item() : nullptr;
+		Fvector hand = XFORM().c;
+		if (m_r_hand != BI_NONE) XFORM().transform_tiny(hand, smart_cast<IKinematics*>(Visual())->LL_GetTransform(u16(m_r_hand)).c);
+		Msg("[mp] cl avatar item id=%u slot=%u wpn=%s vis=%d wst=%d zoom=%d ammo=%d mode=%d torso=%d:%d torch=%d hand=%.2f model=%s", ID(), (u32)inventory().GetActiveSlot(), it ? it->object().cNameSect().c_str() : "-",
+		    it ? it->object().getVisible() : -1, h ? (int)h->GetState() : -1, W ? W->IsZoomed() : 0, W ? W->GetAmmoElapsed() : -1, smart_cast<CWeaponMagazined*>(W) ? smart_cast<CWeaponMagazined*>(W)->GetCurrentFireMode() : 0,
+		    (int)m_current_torso.slot, (int)m_current_torso.idx, torch ? torch->torch_active() : -1, it ? hand.distance_to(it->object().XFORM().c) : -1.f, cNameVisual().c_str());
 		Msg("[mp] cl avatar id=%u mstate=0x%x pos=(%.2f,%.2f,%.2f) speed=%.1f yaw=%.2f net_queue=%u delay=%u newest_age=%u", ID(), mstate_real, NET_Last.p_pos.x, NET_Last.p_pos.y, NET_Last.p_pos.z, speed, r_model_yaw, (u32)NET.size(), g_mp_interp_delay, Level().timeServer() - NET.back().dwTimeStamp);
 	}
 	inherited::shedule_Update(DT);

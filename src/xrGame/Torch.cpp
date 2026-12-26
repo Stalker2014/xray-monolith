@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 #include "torch.h"
 #include "entity.h"
 #include "actor.h"
@@ -207,7 +208,7 @@ void CTorch::LoadLightParams()
 
 	xr_string light_definition = *m_light_section;
 
-	if (parent_id() == g_actor->ID())
+	if (g_actor && parent_id() == g_actor->ID()) // mp: a client can get a torch before its actor
 	{
 		light_definition += "_actor";
 
@@ -331,6 +332,7 @@ void CTorch::UpdateCL()
 	{
 		CActor* actor = smart_cast<CActor*>(H_Parent());
 		if (actor) smart_cast<IKinematics*>(H_Parent()->Visual())->CalculateBones_Invalidate();
+		if (actor && MP_MIRROR() && actor->Remote()) actor = nullptr; // mp: another player has no camera here, the light follows the head like an NPC's
 
 		if (H_Parent()->XFORM().c.distance_to_sqr(Device.vCameraPosition) < _sqr(OPTIMIZATION_DISTANCE) || GameID() !=
 			eGameIDSingle)
