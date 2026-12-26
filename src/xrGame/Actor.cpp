@@ -555,7 +555,7 @@ struct playing_pred
 void CActor::Hit(SHit* pHDS)
 {
 	extern u16 g_mp_dead_actor; // dead on the worker; set after this frame's events, so the hit that killed still shows
-	if (MP_MIRROR() && (Remote() || ID() == g_mp_dead_actor)) return; // ponytail: another player's reaction comes with the remote-players step (phase3.6-remote-players-design.md section 6)
+	if (MP_MIRROR() && ID() == g_mp_dead_actor) return;
 	const u32 mp_wish = mstate_wishful;
 	bool b_initiated = pHDS->aim_bullet; // physics strike by poltergeist
 
@@ -674,7 +674,7 @@ void CActor::Hit(SHit* pHDS)
 
 	if (MP_MIRROR()) // mp: all of the above is feedback, and so is what the base classes still do here (blood, stop or push); script callbacks, armour and health are the worker's (13.15)
 	{
-		Msg("[mp] cl hit id=%u type=%d power=%.3f by=%u shock=%d slow=%.2f sprint=%d->%d", ID(), (int)HDS.hit_type, HDS.damage(), HDS.whoID, m_sndShockEffector ? 1 : 0, m_hit_slowmo, mp_wish & mcSprint ? 1 : 0, mstate_wishful & mcSprint ? 1 : 0);
+		Msg("[mp] cl hit %sid=%u type=%d power=%.3f by=%u shock=%d slow=%.2f sprint=%d->%d", Remote() ? "other " : "", ID(), (int)HDS.hit_type, HDS.damage(), HDS.whoID, m_sndShockEffector ? 1 : 0, m_hit_slowmo, mp_wish & mcSprint ? 1 : 0, mstate_wishful & mcSprint ? 1 : 0);
 		inherited::Hit(&HDS);
 		return;
 	}
@@ -1147,6 +1147,7 @@ void CActor::UpdateCL()
 	{
 		inherited::UpdateCL();
 		m_pPhysics_support->in_UpdateCL();
+		if (g_Alive()) CStepManager::update(false); // footsteps
 		return;
 	}
 	if (g_Alive() && Level().CurrentViewEntity() == this)
@@ -2979,6 +2980,7 @@ float CActor::GetMass()
 
 bool CActor::is_on_ground()
 {
+	if (MP_MIRROR() && Remote()) return !(mstate_real & (mcJump | mcFall)); // mp: its movement control does not run here
 	return (character_physics_support()->movement()->Environment() != CPHMovementControl::peInAir);
 }
 

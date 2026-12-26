@@ -126,6 +126,12 @@ void CActor::g_fireParams(const CHudItem* pHudItem, Fvector& fire_pos, Fvector& 
 		}
 		return;
 	}
+	if (MP_MIRROR() && Remote()) // mp: the HUD and the pick are ours, not this player's: from the muzzle (what a CWeapon passes in), where the body aims
+	{
+		if (!smart_cast<const CWeapon*>(pHudItem)) fire_pos.set(Position().x, Position().y + 1.5f, Position().z);
+		fire_dir.setHP(-unaffected_r_torso.yaw, -unaffected_r_torso.pitch);
+		return;
+	}
 	SPickParam& pp = GetPick();
 
 	attachable_hud_item* item_0 = g_player_hud->attached_item(0);

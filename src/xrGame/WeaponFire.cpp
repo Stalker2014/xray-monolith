@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 #include "Weapon.h"
 #include "entity.h"
 #include "actor.h"
@@ -119,6 +120,9 @@ void CWeapon::FireTrace(const Fvector& P, const Fvector& D)
 
 
 	bool SendHit = SendHitAllowed(H_Parent());
+	if (MP_MIRROR() && !mp_own_state(this) && smart_cast<CActor*>(H_Parent())) // test log: another player's shot
+		Msg("[mp] cl other shot id=%u %s ammo=%d hud=%d muzzle=%.2f from=(%.2f,%.2f,%.2f) dir=(%.3f,%.3f,%.3f) flame=%s snd=%s", H_Parent()->ID(), cNameSect().c_str(), iAmmoElapsed, IsAttachedToHUD() ? 1 : 0,
+		    P.distance_to(get_LastFP()), VPUSH(P), VPUSH(D), m_sFlameParticlesCurrent.c_str(), ParentIsActor() ? "actor" : "world");
 	//выстерлить пулю (с учетом возможной стрельбы дробью)
 	for (int i = 0; i < l_cartridge.param_s.buckShot; ++i)
 	{

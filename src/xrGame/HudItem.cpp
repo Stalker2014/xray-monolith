@@ -193,6 +193,8 @@ void CHudItem::OnStateSwitch(u32 S, u32 oldState)
 {
 	m_lastState = oldState;
 	SetState(S);
+	if (MP_MIRROR() && !mp_own_state(&object()) && smart_cast<CActor*>(object().H_Parent())) // test log: another player's item
+		Msg("[mp] cl other state t=%u id=%u %s %u->%u", Device.dwTimeGlobal, object().H_Parent()->ID(), object().cNameSect().c_str(), oldState, S);
 
 	if (object().Remote() && !mp_own_state(&object()))
 		SetNextState(S);
@@ -1002,6 +1004,8 @@ bool CHudItem::ParentIsActor()
 	CObject* O = object().H_Parent();
 	if (!O)
 		return false;
+
+	if (MP_MIRROR()) return O == g_actor; // mp: single-player code asks "is it mine" (HUD, our sprint and safemode, first-person sounds)
 
 	CEntityAlive* EA = smart_cast<CEntityAlive*>(O);
 	if (!EA)

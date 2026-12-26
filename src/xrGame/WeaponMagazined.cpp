@@ -287,7 +287,7 @@ void CWeaponMagazined::FireEnd()
 	if (g_auto_reload)
 	{
 		CActor	*actor = smart_cast<CActor*>(H_Parent());
-		if (m_pInventory && !iAmmoElapsed && actor && GetState() != eReload)
+		if (m_pInventory && !iAmmoElapsed && actor && GetState() != eReload && mp_own_state(this))
 		{
 			if (MP_MIRROR()) m_pInventory->SendActionEvent(kWPN_RELOAD, CMD_START); // mp: the worker has its own g_auto_reload
 			Reload();
@@ -753,6 +753,13 @@ bool CWeaponMagazined::cycleDownCheck() {
 
 void CWeaponMagazined::state_Fire(float dt)
 {
+	// mp: another player's gun fires as many rounds as the server's did. The state alone does not say it: it stays "fire" until the shot animation ends
+	if (!mp_own_state(this) && m_mp_sv_ammo >= 0 && m_iShotNum > 0 && iAmmoElapsed <= m_mp_sv_ammo)
+	{
+		fShotTimeCounter -= dt;
+		if (fShotTimeCounter < -0.1f && m_pFlameParticles && m_pFlameParticles->IsLooped()) StopFlameParticles(); // the burst is over (StopShooting does this)
+		return;
+	}
 	if (iAmmoElapsed > 0)
 	{
 		VERIFY(fOneShotTime > 0.f);

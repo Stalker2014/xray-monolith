@@ -1236,6 +1236,7 @@ void CWeapon::net_Import(NET_Packet& P)
 
 	u16 ammo_elapsed = 0;
 	P.r_u16(ammo_elapsed);
+	if (H_Parent() && !mp_own_state(this)) m_mp_sv_ammo = ammo_elapsed; // mp: another player's gun (an NPC's gets no records), see CWeaponMagazined::state_Fire
 
 	u8 NewAddonState;
 	P.r_u8(NewAddonState);
@@ -1252,7 +1253,8 @@ void CWeapon::net_Import(NET_Packet& P)
 
 	if (H_Parent() && H_Parent()->Remote())
 	{
-		if (Zoom) OnZoomIn();
+		if (!!Zoom == IsZoomed()) {}
+		else if (Zoom) OnZoomIn();
 		else OnZoomOut();
 	};
 	switch (wstate)
@@ -2268,6 +2270,7 @@ bool CWeapon::IsRotatingToZoom()
 
 void CWeapon::OnZoomIn()
 {
+	if (!mp_own_state(this)) { m_zoom_params.m_bIsZoomModeNow = true; return; } // mp: the rest is our scope, sensitivity, depth of field and night vision
     //////////
     scope_radius = SDS_Radius(m_zoomtype == 1);
 
@@ -2343,6 +2346,7 @@ void CWeapon::SetScopeAliveDetector(LPCSTR s)
 
 void CWeapon::OnZoomOut()
 {
+	if (!mp_own_state(this)) { m_zoom_params.m_bIsZoomModeNow = false; return; }
 	m_zoom_params.m_bIsZoomModeNow = false;
 
 	if (m_bHandleZoomParameters)
