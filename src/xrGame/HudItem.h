@@ -40,6 +40,11 @@ class CUIWindow;
 struct attachable_hud_item;
 class motion_marks;
 
+// mp: who runs the state machine of an item in hand: the server, and a playing client for its own actor and the actor's items
+// (the worker keeps ammo, bullets, ownership and the final slot: mp_reconcile, docs/protocol.md 13.14)
+bool mp_own_state(CObject* o);
+constexpr u32 MP_LOOPBACK_STAMP = u32(-1); // event time stamp of our own state events
+
 enum ENearWallMode {
 	NW_OFF = 0,
 	NW_FOV,
@@ -137,6 +142,11 @@ public:
 		float m_fCurrentMotionEnd;
 		float m_fCurrentMotionSpeed;
 	};
+
+	// mp (own item of a playing client): the worker's last state event, 0xff = none yet; never replayed, see mp_reconcile
+	u8 m_mp_sv_state = 0xff, m_mp_sv_ammo_type = 0;
+	int m_mp_sv_ammo = -1;
+	bool m_mp_sv_unplayed = false; // the worker began a reload / launcher switch that did not run here
 
 	virtual void Load(LPCSTR section);
 	virtual BOOL net_Spawn(CSE_Abstract* DC) { return TRUE; };

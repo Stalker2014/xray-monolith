@@ -765,7 +765,7 @@ void xrServer::mp_ForwardEvent(u16 dest, NET_Packet& P, u32 flags)
 		{
 			xrClientData* CL = static_cast<xrClientData*>(c);
 			if (!CL->mp_remote || !CL->mp_active || !CL->flags.bConnected) return;
-			if (CL->mp_known.find(dest) != CL->mp_known.end()) S->SendTo(CL->ID, *P, flags);
+			if (CL->mp_known.find(dest) != CL->mp_known.end() || CL->mp_own_sent == dest) S->SendTo(CL->ID, *P, flags);
 		}
 	} f = {this, dest, &P, flags};
 	ForEachClientDoSender(f);

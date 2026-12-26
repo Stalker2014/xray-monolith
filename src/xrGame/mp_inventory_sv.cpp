@@ -14,6 +14,7 @@
 #include "Level.h"
 #include "Actor.h"
 #include "Inventory.h"
+#include "Weapon.h"
 #include "inventory_item.h"
 #include "InventoryOwner.h"
 #include "game_sv_base.h"
@@ -49,7 +50,8 @@ struct VS // per client
 {
 	u32 strikes[VC_N] = {}, t0[VC_N] = {}, total[VC_N] = {};
 	int action = 0, action_cat = 0; // pending penalty: 1 kick, 2 ban; category that triggered it
-	xr_vector<std::pair<u16, xr_vector<u8>>> q; // queued M_EVENT / M_MP_TRADE bodies (type, bytes after it), main thread drains
+	struct Q { u16 first; xr_vector<u8> second; u32 t; };
+	xr_vector<Q> q; // queued M_EVENT / M_MP_TRADE bodies (type, bytes after it, arrival time), main thread drains
 };
 xrCriticalSection s_cs;
 std::map<u32, VS> s_vs;
@@ -121,7 +123,7 @@ void mp_val_queue_event(xrClientData* CL, u16 type, NET_Packet& P)
 	if (v.q.size() >= 32) { ++s_cnt[VC_PACKET][0]; return; } // flood: drop (a strike would let a spoofed-address flood kick an honest client)
 	xr_vector<u8> b(n);
 	P.r(b.data(), n);
-	v.q.push_back({type, std::move(b)});
+	v.q.push_back({type, std::move(b), Device.dwTimeGlobal});
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -251,6 +253,8 @@ static const char* check_event(xrServer* S, u16 av, u16 ev, u16 dest, NET_Packet
 			if (slot != 0xffff && slot > A->inventory().LastSlot()) return "bad slot";
 			return nullptr;
 		}
+	case GEG_PLAYER_WEAPON_HIDE_STATE: // ladder: u16 slot mask, u8 block; its own avatar only
+		return dest == av && P.r_elapsed() == 3 ? nullptr : "bad hide state";
 	case GE_INSTALL_UPGRADE:
 		{ // the stock upgrade UI installs through Lua (cost, tech level); a raw event would skip them
 			shared_str up; P.r_stringZ(up);
@@ -292,18 +296,47 @@ static const char* run_event(xrServer* S, u16 av, xrClientData* CL, NET_Packet& 
 
 static void run_trade_msg(xrServer* S, xrClientData* CL, NET_Packet& P);
 
+// A weapon key press while the avatar's weapon is still busy (draw, reload): the client's own weapon was ready when it was pressed (it does not send
+// presses made while busy), ours is a tick or two behind. Hold it, and everything after it, until ours is ready too; otherwise the shot is lost here only.
+static const u32 MP_HOLD_MS = 300;
+static bool hold_press(u16 av, const VS::Q& b)
+{
+	if (b.first != M_EVENT || b.second.size() < 14 || Device.dwTimeGlobal - b.t >= MP_HOLD_MS) return false;
+	const u8* d = b.second.data(); // u32 time, u16 event, u16 dest, u16 cmd, u32 flags
+	if (*(const u16*)(d + 4) != GE_INV_ACTION || !(*(const u32*)(d + 10) & CMD_START)) return false;
+	CActor* A = av_actor(av);
+	if (!A) return false;
+	CInventory& inv = A->inventory();
+	if (inv.GetActiveSlot() != inv.GetNextActiveSlot()) return true;
+	CWeapon* w = smart_cast<CWeapon*>(inv.ActiveItem());
+	const u16 cmd = *(const u16*)(d + 8);
+	if (!w) return false;
+	// a reload pressed in the tick in which the last shot's animation ends is cancelled by that end (stock: the idle event comes after the reload event)
+	const bool last_shot = cmd == kWPN_RELOAD && w->GetState() == CWeapon::eFire && !w->IsWorking();
+	const bool mode = (cmd == kWPN_FIREMODE_NEXT || cmd == kWPN_FIREMODE_PREV) && w->GetState() != CHUDState::eIdle;
+	return w->IsPending() || last_shot || mode;
+}
+
 void mp_val_drain(xrServer* S, xrClientData* CL)
 {
-	xr_vector<std::pair<u16, xr_vector<u8>>> q;
+	xr_vector<VS::Q> q;
 	{
 		xrCriticalSection::raii g(&s_cs);
 		auto it = s_vs.find(CL->ID.value());
 		if (it == s_vs.end() || it->second.q.empty()) return;
 		q.swap(it->second.q);
 	}
-	for (auto& b : q)
+	for (auto it = q.begin(); it != q.end(); ++it)
 	{
+		auto& b = *it;
 		if (!CL->mp_has_avatar || CL->mp_dead_av) { ++s_ev_rej; continue; }
+		if (hold_press(CL->mp_avatar_eid, b))
+		{
+			xrCriticalSection::raii g(&s_cs);
+			auto& rest = s_vs[CL->ID.value()].q;
+			rest.insert(rest.begin(), std::make_move_iterator(it), std::make_move_iterator(q.end()));
+			return;
+		}
 		NET_Packet P;
 		P.w_begin(b.first);
 		P.w(b.second.data(), (u32)b.second.size());

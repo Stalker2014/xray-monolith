@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrCore/mp_systime.h"
 #include "weaponammo.h"
 #include "../xrphysics/PhysicsShell.h"
 #include "xrserver_objects_alife_items.h"
@@ -198,8 +199,10 @@ s32 CWeaponAmmo::Sort(PIItem pIItem)
 	else return -1;
 }
 */
+static u32 s_mp_taken_t = 0; // mp: last time a cartridge was taken from a box on this machine
 bool CWeaponAmmo::Get(CCartridge& cartridge)
 {
+	s_mp_taken_t = Device.dwTimeGlobal;
 	if (!m_boxCurr) return false;
 	cartridge.m_ammoSect = cNameSect();
 
@@ -244,7 +247,10 @@ void CWeaponAmmo::net_Import(NET_Packet& P)
 {
 	inherited::net_Import(P);
 
-	P.r_u16(m_boxCurr);
+	const u16 count = P.r_u16();
+	// mp: our own reload already took them; the worker's count is older for a round trip (it is sent 20 times a second, so nothing is lost)
+	if (MP_MIRROR() && mp_own_state(this) && s_mp_taken_t && Device.dwTimeGlobal - s_mp_taken_t < 1000) return;
+	m_boxCurr = count;
 }
 
 CInventoryItem* CWeaponAmmo::can_make_killing(const CInventory* inventory) const

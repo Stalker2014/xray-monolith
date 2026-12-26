@@ -1309,12 +1309,6 @@ void CWeapon::load(IReader& input_packet)
 	load_data(m_bRememberActorNVisnStatus, input_packet);
 }
 
-// mp: the playing client's own gun fires at once (the worker still decides ammo, bullets and hits, 13.13)
-static bool mp_predicted(CWeapon* w)
-{
-	return MP_MIRROR() && g_actor && w->H_Parent() == g_actor && smart_cast<CWeaponMagazined*>(w);
-}
-
 void CWeapon::OnEvent(NET_Packet& P, u16 type)
 {
 	switch (type)
@@ -1341,13 +1335,7 @@ void CWeapon::OnEvent(NET_Packet& P, u16 type)
 			else
 				m_set_next_ammoType_on_reload = NextAmmo;
 
-			// mp: the count in a shot's events lags our predicted shots; take it once we are idle again
-			const bool own = mp_predicted(this);
-			if (OnClient() && !(own && (state == eFire || GetState() == eFire))) SetAmmoElapsed(int(AmmoElapsed));
-			if (MP_MIRROR()) { static u32 n; if (n++ < 200) Msg("[mp] cl wpn event id=%u %s state=%u->%u sub=%u ammo=%u", ID(), cNameSect().c_str(), GetState(), (u32)state, (u32)m_sub_state, (u32)AmmoElapsed); }
-			// mp: the shot, its end and a draw in progress already play locally
-			if (own && (state == eFire || (state == eShowing && GetState() == eShowing) ||
-			            (state == eIdle && (GetState() == eFire || GetState() == eIdle)))) break;
+			if (!mp_own_state(this)) SetAmmoElapsed(int(AmmoElapsed)); // our own item: this is our own event, looped back by CLevel::Send
 			OnStateSwitch(u32(state), GetState());
 		}
 		break;
@@ -2417,18 +2405,7 @@ CUIWindow* CWeapon::ZoomTexture()
 
 void CWeapon::SwitchState(u32 S)
 {
-	if (OnClient())
-	{
-		// only the shot, the draw (M_MP_AVATAR's slot can be the only notice of it) and the way back from them;
-		// reload and hide wait for the worker's state event
-		if (mp_predicted(this) && (S == CWeapon::eFire || (S == CWeapon::eShowing && GetState() != CWeapon::eShowing) ||
-		                           (S == CWeapon::eIdle && (GetState() == CWeapon::eFire || GetState() == CWeapon::eShowing))))
-		{
-			SetNextState(S);
-			OnStateSwitch(S, GetState());
-		}
-		return;
-	}
+	if (!mp_own_state(this)) return;
 
 #ifndef MASTER_GOLD
     if ( bDebug )
@@ -2439,7 +2416,7 @@ void CWeapon::SwitchState(u32 S)
 #endif // #ifndef MASTER_GOLD
 
 	SetNextState(S);
-	if (CHudItem::object().Local() && !CHudItem::object().getDestroy() && m_pInventory && OnServer())
+	if ((CHudItem::object().Local() || MP_MIRROR()) && !CHudItem::object().getDestroy() && m_pInventory)
 	{
 		// !!! Just single entry for given state !!!
 		NET_Packet P;

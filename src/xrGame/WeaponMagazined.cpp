@@ -1,4 +1,5 @@
 #include "pch_script.h"
+#include "../xrCore/mp_systime.h"
 
 #include "WeaponMagazined.h"
 #include "actor.h"
@@ -287,7 +288,10 @@ void CWeaponMagazined::FireEnd()
 	{
 		CActor	*actor = smart_cast<CActor*>(H_Parent());
 		if (m_pInventory && !iAmmoElapsed && actor && GetState() != eReload)
+		{
+			if (MP_MIRROR()) m_pInventory->SendActionEvent(kWPN_RELOAD, CMD_START); // mp: the worker has its own g_auto_reload
 			Reload();
+		}
 	}
 }
 
@@ -1078,7 +1082,7 @@ void CWeaponMagazined::switch2_Fire()
 	m_bFireSingleShot = true;
 	m_iShotNum = 0;
 
-	if ((OnClient() || Level().IsDemoPlay()) && !IsWorking())
+	if ((!mp_own_state(this) || Level().IsDemoPlay()) && !IsWorking())
 		FireStart();
 }
 

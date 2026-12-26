@@ -305,17 +305,31 @@ void CLevel::Send(NET_Packet& P, u32 dwFlags, u32 dwTimeout)
 {
 	if (IsDemoPlayStarted() || IsDemoPlayFinished()) return;
 	// mp: a client's own actor runs stock code that raises events and spawns; the worker refuses them (strikes, then a kick).
-	// Walk/look needs none of them; the inventory and weapon steps will let theirs through here.
+	// Through: weapon keys, the wanted slot, blocked slots (13.13, 13.14). Looped back into our own queue, as the local server does in
+	// single-player: the state changes of our own items, blocked slots and the sprint lock.
 	if (MP_MIRROR() && P.B.count >= 2)
 	{
 		const u16 type = *(u16*)P.B.data;
-		const bool input = type == M_EVENT && P.B.count >= 8 && *(u16*)(P.B.data + 6) == GE_INV_ACTION; // weapon keys (13.13)
-		if (!input && (type == M_EVENT || type == M_EVENT_PACK || type == M_SPAWN || type == M_UPDATE))
+		const u16 ev = type == M_EVENT && P.B.count >= 10 ? *(u16*)(P.B.data + 6) : 0xffff;
+		if ((ev == GE_WPN_STATE_CHANGE || ev == GEG_PLAYER_WEAPON_HIDE_STATE || ev == GEG_PLAYER_DISABLE_SPRINT) && mp_own_state(Objects.net_Find(*(u16*)(P.B.data + 8))))
+		{
+			u32& stamp = *(u32*)(P.B.data + 2);
+			const u32 sent = stamp;
+			stamp = MP_LOOPBACK_STAMP; // tells it from the worker's event for the same item (ProcessGameEvents)
+			{
+				xrSRWLockGuard g(prefetch_lock);
+				game_events->insert(P);
+			}
+			stamp = sent;
+		}
+		const bool input = ev == GE_INV_ACTION || ev == GEG_PLAYER_ACTIVATE_SLOT || ev == GEG_PLAYER_WEAPON_HIDE_STATE;
+		if (!input && ev != GE_WPN_STATE_CHANGE && ev != GEG_PLAYER_DISABLE_SPRINT && (type == M_EVENT || type == M_EVENT_PACK || type == M_SPAWN || type == M_UPDATE))
 		{
 			static u32 n = 0;
-			if (n++ < 20) Msg("[mp] cl not sent: message %u (event type %u)", u32(type), type == M_EVENT && P.B.count >= 8 ? u32(*(u16*)(P.B.data + 6)) : 0u);
+			if (n++ < 20) Msg("[mp] cl not sent: message %u (event type %u)", u32(type), u32(ev));
 			return;
 		}
+		if (type == M_EVENT && !input) return;
 	}
 	// optimize the case when server located in our memory
 	if (psNET_direct_connect)

@@ -151,26 +151,8 @@ void CLevel::ClientReceive()
 					g_mp_health = h;
 					g_mp_dead = dead;
 				}
-				if (P->r_elapsed() >= 1) // weapon in hand: CInventory::Activate does nothing on a client, apply it (as CAI_Stalker's replica does)
-				{
-					const u16 slot = P->r_u8();
-					extern CActor* g_actor;
-					if (g_actor && g_actor->Local())
-					{
-						CInventory& inv = g_actor->inventory();
-						if (inv.GetActiveSlot() != slot && (slot == NO_ACTIVE_SLOT || (slot <= inv.LastSlot() && inv.ItemFromSlot(slot))))
-						{
-							inv.SetActiveSlot(slot);
-							if (PIItem it = inv.ActiveItem())
-							{
-								if (CHudItem* h = it->cast_hud_item()) h->OnActiveItem();
-								it->object().setVisible(TRUE);
-								it->object().setEnabled(TRUE);
-							}
-							Msg("[mp] cl active slot %u %s", (u32)slot, inv.ActiveItem() ? inv.ActiveItem()->object().cNameSect().c_str() : "-");
-						}
-					}
-				}
+				extern u16 g_mp_sv_slot;
+				if (P->r_elapsed() >= 1) g_mp_sv_slot = P->r_u8(); // weapon in the worker's hand, see mp_reconcile
 			}
 			break;
 		case M_MP_CTRL:

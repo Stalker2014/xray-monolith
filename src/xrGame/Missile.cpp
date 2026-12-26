@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "missile.h"
+#include "../xrCore/mp_systime.h"
 //.#include "WeaponHUD.h"
 #include "../xrphysics/PhysicsShell.h"
 #include "actor.h"
@@ -564,8 +565,10 @@ void CMissile::Throw()
 #ifndef MASTER_GOLD
 	Msg("throw [%d]", Device.dwFrame);
 #endif // #ifndef MASTER_GOLD
+	if (!m_fake_missile) return; // mp: a client has none, the worker throws the real one
 	VERIFY(smart_cast<CEntity*>(H_Parent()));
 	setup_throw_params();
+	if (MP_WORKER() && smart_cast<CActor*>(H_Parent())) Msg("[mp] sv throw %s by %u dir=(%.3f,%.3f,%.3f)", cNameSect().c_str(), H_Parent()->ID(), VPUSH(m_throw_direction));
 
 	m_fake_missile->m_throw_direction = m_throw_direction;
 	m_fake_missile->m_throw_matrix = m_throw_matrix;
