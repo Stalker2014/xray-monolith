@@ -43,6 +43,15 @@ CALifeStorageManager::~CALifeStorageManager()
 	*g_last_saved_game = 0;
 }
 
+void CALifeStorageManager::serialize(IWriter& stream)
+{
+	header().save(stream);
+	time_manager().save(stream);
+	spawns().save(stream);
+	objects().save(stream);
+	registry().save(stream);
+}
+
 void CALifeStorageManager::save(LPCSTR save_name_no_check, bool update_name)
 {
 	PROF_EVENT(PROF_CAT(IO));
@@ -82,11 +91,7 @@ void CALifeStorageManager::save(LPCSTR save_name_no_check, bool update_name)
 	void* dest_data;
 	{
 		CMemoryWriter stream;
-		header().save(stream);
-		time_manager().save(stream);
-		spawns().save(stream);
-		objects().save(stream);
-		registry().save(stream);
+		serialize(stream);
 
 		source_count = stream.tell();
 		void* source_data = stream.pointer();

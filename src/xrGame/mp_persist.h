@@ -1,0 +1,13 @@
+#pragma once
+// mp (server only): persistence of the level worker (mp_persist_sv.cpp, docs/research/phase4-design.md). Main thread only.
+#include "../xrEngine/igame_persistent.h"
+class CALifeSimulator;
+
+void mp_persist_boot(IGame_Persistent::params& p);  // first simulator: open the database, resume
+void mp_persist_loaded(CALifeSimulator* sim);
+int mp_persist_attach(u32 pid, const char* key, u16& eid, Fvector& pos, float& health); // 0 no avatar, 1 attached, 2 ask again next tick
+void mp_persist_created(u32 pid, const char* key, u16 eid);
+void mp_persist_rekey(u16 old_id, u16 new_id);
+bool mp_persist_detach(u32 pid);                    // true: the avatar is kept
+void mp_persist_request();                          // console mp_save
+void mp_persist_frame();

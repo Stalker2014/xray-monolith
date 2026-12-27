@@ -354,6 +354,7 @@ public:
 	// mp: one task manager per player (entity id); 0 / 0xffff = the default one above (ghost actor, single player)
 	xr_map<u16, CGameTaskManager*> m_owner_task_mgrs;
 	CGameTaskManager& GameTaskManagerFor(u16 owner);
+	void ForgetTaskManager(u16 owner); // mp: the player left
 	void GameTaskManagersUpdate();
 	void GameTaskManagersReset();
 	void GameTaskManagersRelcase(CMapLocation* ml);

@@ -509,6 +509,16 @@ bool IPureServer::UdpDisconnect(IClient* C, LPCSTR reason) { return udp->Kick(C-
 bool IPureServer::UdpGetAddress(ClientID id, ip_address& a, DWORD* port) { return udp->GetAddr(id, a, port); }
 void IPureServer::UdpBan(const ip_address& a, time_t until) { if (udp) udp->BanIp(FromIp(a), until); }
 void IPureServer::UdpUnban(const ip_address& a) { if (udp) udp->UnbanIp(FromIp(a)); }
+bool IPureServer::UdpClientKey(ClientID id, string128& hex)
+{
+	hex[0] = 0;
+	mpnet::PublicKey k;
+	if (!UdpIsClient(id)) return false;
+	std::lock_guard<std::mutex> g(udp->m);
+	if (!udp->srv || !udp->srv->clientInfo(id.value() - kUdpIdBase, &k, nullptr)) return false;
+	xr_strcpy(hex, k.hex().c_str());
+	return true;
+}
 void IPureServer::UdpBanClientKey(ClientID id) { if (UdpIsClient(id)) udp->BanKeyOf(id); }
 
 void IPureServer::UdpUpdateStatistic(IClient* C)

@@ -252,6 +252,9 @@ void CALifeSwitchManager::switch_object(CSE_ALifeDynamicObject* I)
 	if (g_mp_headless && I->m_bOnline && ((graph().actor() && I->ID == graph().actor()->ID) || is_avatar(I->ID)))
 		return;
 
+	if (m_parked.find(I->ID) != m_parked.end())
+		return;
+
 	if (!synchronize_location(I))
 		return;
 

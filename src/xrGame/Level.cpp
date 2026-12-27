@@ -6,6 +6,7 @@
 #include "ParticlesObject.h"
 #include "Level.h"
 #include "mp_player.h"
+#include "mp_persist.h"
 #include "HUDManager.h"
 #include "xrServer.h"
 #include "NET_Queue.h"
@@ -1151,6 +1152,9 @@ void CLevel::OnFrame()
 	}
 	
 	ProcessGameEvents();
+#if !MP_CLIENT_BUILD
+	if (MP_WORKER()) mp_persist_frame();
+#endif
 #ifdef SPAWN_ANTIFREEZE
 	{
 		bool queueEmpty = false;
@@ -1993,6 +1997,14 @@ CGameTaskManager& CLevel::GameTaskManagerFor(u16 owner)
 	m_owner_task_mgrs[owner] = m;
 	Msg("[mp] task manager created for owner=%u (managers=%u)", (u32)owner, (u32)m_owner_task_mgrs.size() + 1);
 	return *m;
+}
+
+void CLevel::ForgetTaskManager(u16 owner)
+{
+	auto it = m_owner_task_mgrs.find(owner);
+	if (it == m_owner_task_mgrs.end()) return;
+	xr_delete(it->second); // the tasks stay in the registry
+	m_owner_task_mgrs.erase(it);
 }
 
 void CLevel::GameTaskManagersUpdate()

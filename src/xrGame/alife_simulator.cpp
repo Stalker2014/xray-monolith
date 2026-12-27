@@ -16,6 +16,7 @@
 #include "object_factory.h"
 #include "alife_object_registry.h"
 #include "../xrEngine/xr_ioconsole.h"
+#include "mp_persist.h"
 
 #ifdef DEBUG
 #	include "moving_objects.h"
@@ -74,7 +75,9 @@ CALifeSimulator::CALifeSimulator(xrServer* server, shared_str* command_line) :
 	R_ASSERT2(ai().script_engine().functor(start_game_callback,functor), "failed to get start game callback");
 	functor();
 
+	mp_persist_boot(p); // mp: a saved world instead of a new one
 	load(p.m_game_or_spawn, !xr_strcmp(p.m_new_or_load, "load") ? false : true, !xr_strcmp(p.m_new_or_load, "new"));
+	mp_persist_loaded(this);
 }
 
 CALifeSimulator::~CALifeSimulator()

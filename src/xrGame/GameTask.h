@@ -70,7 +70,9 @@ private:
 	void CallAllFuncs(const task_state_functors& v);
 	bool CheckFunctions(const task_state_functors& v) const;
 
+public:
 	void CreateMapLocation(bool on_load);
+private:
 
 
 	CGameTask(const CGameTask&);

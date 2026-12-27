@@ -107,6 +107,7 @@ void CGameTask::CreateMapLocation(bool on_load)
 	}
 
 	VERIFY(m_linked_map_location);
+	if (!m_linked_map_location) return; // on load: the spot was not in the save
 
 	if (m_linked_map_location->complex_spot())
 	{
