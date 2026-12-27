@@ -69,6 +69,7 @@
 
 #include "Flashlight.h"
 #include "CharacterPhysicsSupport.h"
+#include "mp_player.h"
 
 bool CScriptGameObject::GiveInfoPortion(LPCSTR info_id)
 {
@@ -95,6 +96,7 @@ void CScriptGameObject::AddIconedTalkMessage(LPCSTR caption, LPCSTR text, LPCSTR
 
 void _AddIconedTalkMessage(LPCSTR caption, LPCSTR text, LPCSTR texture_name, LPCSTR templ_name)
 {
+	if (g_mp_talk_line_hook) { g_mp_talk_line_hook(caption, text, texture_name, templ_name ? templ_name : "iconed_answer_item"); return; } // mp
 	CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());
 	if (!pGameSP) return;
 
@@ -1118,6 +1120,7 @@ void CScriptGameObject::SwitchToTrade()
 {
 	CActor* pActor = smart_cast<CActor*>(&object());
 	if (!pActor) return;
+	if (g_mp_open_trade_hook && pActor->GetTalkPartner() && g_mp_open_trade_hook(pActor->ID(), pActor->GetTalkPartner()->object_id())) return; // mp
 
 	//только если находимся в режиме single
 	CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());

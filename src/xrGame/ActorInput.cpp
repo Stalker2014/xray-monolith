@@ -42,6 +42,7 @@
 extern u32 hud_adj_mode;
 extern BOOL g_mp_dead;
 void mp_send_use(u16 id);
+void mp_send_talk(u8 op, LPCSTR id, u16 npc);
 
 void CActor::IR_OnKeyboardPress(int cmd)
 {
@@ -610,7 +611,13 @@ void CActor::ActorUse()
 			{
 				if (pEntityAliveWeLookingAt->g_Alive())
 				{
-					if (!MP_MIRROR()) TryToTalk(); // mp: dialogs need the worker, not done yet
+					if (!MP_MIRROR()) TryToTalk();
+					else if (smart_cast<CActor*>(pEntityAliveWeLookingAt)) // mp: another player: trade
+					{
+						::luabind::functor<void> use_player;
+						if (ai().script_engine().functor("mp_client.use_player", use_player)) use_player(pEntityAliveWeLookingAt->ID());
+					}
+					else mp_send_talk(0, nullptr, pEntityAliveWeLookingAt->ID()); // the dialog runs on the worker, the window opens with its answer (13.19)
 				}
 				else if (!bCaptured && !(MP_MIRROR() && smart_cast<CActor*>(pEntityAliveWeLookingAt))) // mp: not another player's body
 				{

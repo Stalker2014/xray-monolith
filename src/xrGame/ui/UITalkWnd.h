@@ -56,6 +56,7 @@ public:
 	void SwitchToTrade();
 	void SwitchToUpgrade();
 	void AddIconedMessage(LPCSTR caption, LPCSTR text, LPCSTR texture_name, LPCSTR templ_name);
+	void mp_receive(NET_Packet& P); // mp: on a client the dialog runs on the worker (docs/protocol.md 13.19); this window shows what it sends
 
 protected:
 	//диалог
@@ -80,6 +81,8 @@ protected:
 	CPhraseDialogManager* m_pOthersDialogManager;
 
 	bool m_bNeedToUpdateQuestions;
+	bool m_mp_quiet = false; // mp: reopening for a new talk, the worker knows
+	bool m_mp_wait = false; // mp: a line was picked, no answer yet
 
 	//текущий диалог, если NULL, то переходим в режим выбора темы
 	DIALOG_SHARED_PTR m_pCurrentDialog;

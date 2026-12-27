@@ -25,7 +25,8 @@
 #include "xrServer_Objects_ALife.h"
 #include "xrServer_Objects_ALife_Items.h"
 #include "xrServer_Objects_ALife_Monsters.h"
-#include "trade.h"
+#include "eatable_item.h"
+#include "WeaponAmmo.h"
 #include "Hit.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "relation_registry.h"
@@ -45,6 +46,7 @@ float g_mp_weight_factor = 3.f;
 static const char* hook_event(u16 av, const char* name, u16 dest, u16 item, u16 extra, const char* sarg);
 static const char* hook_trade(u16 a, u16 b, const char* sa, const char* sb, int money);
 static const char* hook_npc_trade(u16 av, u16 npc, const char* sell, const char* buy);
+static bool hook_open_trade(u16 av, u16 npc);
 static int hook_count(int cat, int what);
 static const char* const s_cat_name[VC_N] = {"move", "hit", "packet", "perm"};
 
@@ -75,7 +77,7 @@ void mp_val_load_ini()
 	static bool done = false;
 	if (done) return;
 	done = true;
-	g_mp_inv_event_hook = hook_event; g_mp_trade_hook = hook_trade; g_mp_val_count_hook = hook_count; g_mp_npc_trade_hook = hook_npc_trade; // the Lua entry points exist from the first tick
+	g_mp_inv_event_hook = hook_event; g_mp_trade_hook = hook_trade; g_mp_val_count_hook = hook_count; g_mp_npc_trade_hook = hook_npc_trade; g_mp_open_trade_hook = hook_open_trade; // the Lua entry points exist from the first tick
 	string_path fn;
 	if (!FS.exist(fn, "$game_config$", "axr_options.ltx")) return;
 	CInifile ini(fn, TRUE, TRUE, FALSE);
@@ -121,7 +123,7 @@ bool mp_val_gate(xrServer*, xrClientData* CL, u16 type)
 void mp_val_queue_event(xrClientData* CL, u16 type, NET_Packet& P)
 {
 	const u32 n = P.r_elapsed();
-	if (n < (type == M_EVENT ? 8u : type == M_MP_USE ? 2u : 3u) || n > 256) { mp_val_violation(CL, VC_PACKET, "event of bad size"); return; }
+	if (n < (type == M_EVENT ? 8u : type == M_MP_USE ? 2u : type == M_MP_TALK ? 1u : 3u) || n > (type == M_MP_TRADE ? 1024u : 256u)) { mp_val_violation(CL, VC_PACKET, "event of bad size"); return; }
 	xrCriticalSection::raii g(&s_cs);
 	VS& v = s_vs[CL->ID.value()];
 	if (v.q.size() >= 512) { ++s_cnt[VC_PACKET][0]; return; } // flood: drop (a strike would let a spoofed-address flood kick an honest client). "Take all" is two events per item
@@ -327,6 +329,7 @@ static const char* run_event(xrServer* S, u16 av, xrClientData* CL, NET_Packet& 
 }
 
 static void run_trade_msg(xrServer* S, xrClientData* CL, NET_Packet& P);
+static void trade_tick(xrServer* S, xrClientData* CL);
 
 // A weapon key press while the avatar's weapon is still busy (draw, reload): the client's own weapon was ready when it was pressed (it does not send
 // presses made while busy), ours is a tick or two behind. Hold it, and everything after it, until ours is ready too; otherwise the shot is lost here only.
@@ -410,6 +413,8 @@ static bool is_event(const VS::Q& b, u16 ev) { return b.first == M_EVENT && b.se
 
 void mp_val_drain(xrServer* S, xrClientData* CL)
 {
+	mp_talk_tick(S, CL);
+	trade_tick(S, CL);
 	xr_vector<VS::Q> q;
 	{
 		xrCriticalSection::raii g(&s_cs);
@@ -444,6 +449,7 @@ void mp_val_drain(xrServer* S, xrClientData* CL)
 		u16 t; P.r_begin(t);
 		if (t == M_EVENT) run_event(S, CL->mp_avatar_eid, CL, P);
 		else if (t == M_MP_USE) run_use(S, CL, P);
+		else if (t == M_MP_TALK) mp_talk_msg(S, CL, P);
 		else run_trade_msg(S, CL, P);
 	}
 }
@@ -565,60 +571,71 @@ static const char* hook_trade(u16 a, u16 b, const char* sa, const char* sb, int 
 	return do_trade(a, b, ia, ib, money);
 }
 
-// trade with a living NPC / trader: the stock price (CTrade::GetItemPrice, the same numbers the trade window shows), money checked on both
-// sides, everything validated before the first item moves. `sell` = avatar -> npc, `buy` = npc -> avatar.
-static const char* do_npc_trade(u16 av, u16 npc, const xr_vector<u16>& sell, const xr_vector<u16>& buy)
+// Can this player trade with this npc now? Null, or why not
+static const char* check_npc(u16 av, u16 npc, CActor*& A, CInventoryOwner*& io)
+{
+	A = mp_is_avatar(av) ? av_actor(av) : nullptr;
+	if (!A || !A->g_Alive()) return "avatar is not online or dead";
+	CObject* o = Level().Objects.net_Find(npc);
+	io = smart_cast<CInventoryOwner*>(o);
+	CEntity* e = smart_cast<CEntity*>(o);
+	if (!io || !e || !e->g_Alive() || smart_cast<CActor*>(o)) return "not a living npc";
+	if (!io->IsTradeEnabled()) return "npc does not trade";
+	if (o->Position().distance_to(A->Position()) > g_mp_trade_range) return "npc out of range";
+	if (RELATION_REGISTRY().GetRelationType(io, static_cast<CInventoryOwner*>(A)) == ALife::eRelationTypeEnemy) return "npc is hostile";
+	return nullptr;
+}
+
+// trade with a living NPC / trader: the price the trade screen shows (mp_player.trade_price: utils_item.get_item_cost, not CTrade::GetItemPrice, which no
+// screen uses in Anomaly), money checked on both sides, everything validated before the first item moves. `sell` = avatar -> npc, `buy` = npc -> avatar.
+// `gift`: what is in `sell` for nothing.
+static const char* do_npc_trade(u16 av, u16 npc, const xr_vector<u16>& sell, const xr_vector<u16>& buy, bool gift = false)
 {
 	xrServer* S = Level().Server;
 	if (!S || !S->game || !S->GetServerClient()) return "no server";
 	auto fail = [&](const char* r) { ++s_trade_rej; Msg("! [mp] npc trade %u<->%u rejected: %s", (u32)av, (u32)npc, r); return r; };
-	CActor* A = mp_is_avatar(av) ? av_actor(av) : nullptr;
-	if (!A || !A->g_Alive()) return fail("avatar is not online or dead");
-	CObject* o = Level().Objects.net_Find(npc);
-	CInventoryOwner* io = smart_cast<CInventoryOwner*>(o);
-	CEntity* e = smart_cast<CEntity*>(o);
-	if (!io || !e || !e->g_Alive() || smart_cast<CActor*>(o)) return fail("not a living npc");
-	if (!io->IsTradeEnabled()) return fail("npc does not trade");
-	if (o->Position().distance_to(A->Position()) > g_mp_trade_range) return fail("npc out of range");
-	if (RELATION_REGISTRY().GetRelationType(io, static_cast<CInventoryOwner*>(A)) == ALife::eRelationTypeEnemy) return fail("npc is hostile");
+	CActor* A; CInventoryOwner* io;
+	if (const char* r = check_npc(av, npc, A, io)) return fail(r);
 	if (sell.empty() && buy.empty()) return fail("nothing to trade");
-	CTrade* t = io->GetTrade();
-	t->StartTradeEx(A);
+	::luabind::functor<double> price_of;
+	if (!ai().script_engine().functor("mp_player.trade_price", price_of)) return fail("no prices");
+	mp_ctx_scope ctx(av); // discounts by the player's goodwill, infos, ...
 	struct Line { CInventoryItem* ii; u32 price; };
 	xr_vector<Line> ls, lb;
 	float w = A->inventory().TotalWeight();
 	s64 gain = 0; // avatar money change
 	auto side = [&](const xr_vector<u16>& ids, u16 owner, bool npc_buys, xr_vector<Line>& out) -> const char* {
+		double sum = 0; // the screen rounds the total, not the items
 		for (size_t i = 0; i < ids.size(); ++i)
 		{
 			for (size_t j = 0; j < i; ++j) if (ids[j] == ids[i]) return "duplicate item";
 			CSE_Abstract* se = S->game->get_entity_from_eid(ids[i]);
 			if (!se || se->ID_Parent != owner) return "item is not owned by that party";
 			CInventoryItem* ii = online_item(ids[i]);
-			if (!ii || !ii->CanTrade()) return "item cannot be traded";
-			if (!npc_buys && !io->CInventoryOwner::AllowItemToTrade(ii, ii->m_ItemCurrPlace)) return "npc does not offer this item";
-			const u32 price = t->GetItemPrice(ii, npc_buys);
-			if (!price) return "npc does not trade this item";
-			out.push_back({ii, price});
-			gain += npc_buys ? s64(price) : -s64(price);
+			if (!ii || ii->IsQuestItem()) return "item cannot be traded";
+			if (!npc_buys && ii->CurrPlace() != eItemPlaceRuck) return "npc does not offer this item"; // what it wears and holds
+			const double price = gift ? 0. : price_of((int)npc, (int)ids[i], npc_buys);
+			if (price < 0. || (!gift && !npc_buys && price <= 0.)) return "npc does not trade this item";
+			out.push_back({ii, u32(price)});
+			sum += price;
 			w += npc_buys ? -ii->Weight() : ii->Weight();
 		}
+		gain += npc_buys ? s64(floor(sum)) : -s64(floor(sum));
 		return nullptr;
 	};
 	const char* r = side(sell, av, true, ls);
 	if (!r) r = side(buy, npc, false, lb);
 	const s64 am = s64(A->get_money()) + gain, nm = s64(io->get_money()) - gain;
 	if (!r && am < 0) r = "avatar has not enough money";
-	if (!r && nm < 0 && !io->InfinitiveMoney()) r = "npc has not enough money";
+	if (!r && nm < 0) r = "npc has not enough money"; // a rich trader's purse is refilled (set_money), but one deal cannot be larger: as in the screen
 	if (!r && !buy.empty() && w > A->MaxCarryWeight() * g_mp_weight_factor) r = "avatar would be overweight";
-	if (r) { t->StopTrade(); return fail(r); }
+	if (r) return fail(r);
 	for (const xr_vector<u16>* ids : {&sell, &buy})
 		for (u16 i : *ids) send_pair(S, ids == &sell ? av : npc, ids == &sell ? npc : av, i);
 	A->set_money(u32(am), true);
-	io->set_money(u32(_max(nm, s64(0))), true);
+	io->set_money(u32(nm), true);
 	for (const xr_vector<Line>* side_lines : {&ls, &lb})
 		for (const Line& l : *side_lines) A->callback(GameObject::eTradeSellBuyItem)(l.ii->object().lua_game_object(), side_lines == &ls, l.price);
-	t->StopTrade();
 	++s_trade_ok;
 	Msg("[mp] npc trade %u<->%u ok: sold %u, bought %u, money %d", (u32)av, (u32)npc, (u32)ls.size(), (u32)lb.size(), (int)gain);
 	return "ok";
@@ -633,7 +650,7 @@ static const char* hook_npc_trade(u16 av, u16 npc, const char* sell, const char*
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // M_MP_TRADE (docs/protocol.md 13.11): npc trade, and offer / accept / cancel between two avatars. Main thread only.
-enum { TR_NPC, TR_OFFER, TR_ACCEPT, TR_CANCEL, TR_RESULT };
+enum { TR_NPC, TR_OFFER, TR_ACCEPT, TR_CANCEL, TR_RESULT, TR_OPEN, TR_GIFT };
 struct Offer { u16 to; u32 id, at; xr_vector<u16> give, want; int money; };
 static std::map<u16, Offer> s_offers; // by offering avatar; one pending offer each, 30 s
 static u32 s_offer_id;
@@ -656,8 +673,60 @@ static bool read_ids(NET_Packet& P, xr_vector<u16>& out)
 {
 	if (P.r_elapsed() < 1) return false;
 	const u8 n = P.r_u8();
-	if (n > 32 || P.r_elapsed() < int(n) * 2) return false;
+	if (n > 200 || P.r_elapsed() < int(n) * 2) return false;
 	for (u8 i = 0; i < n; ++i) out.push_back(P.r_u16());
+	return true;
+}
+
+// An offer names its items: the partner's client does not know what is in a backpack
+static bool write_items(xrServer* S, NET_Packet& P, u16 owner, const xr_vector<u16>& ids)
+{
+	for (u16 i : ids)
+	{
+		CSE_Abstract* e = S->game->get_entity_from_eid(i);
+		CInventoryItem* ii = online_item(i);
+		if (!e || !ii || e->ID_Parent != owner || ii->IsQuestItem()) return false;
+		CWeaponAmmo* ammo = smart_cast<CWeaponAmmo*>(&ii->object());
+		CEatableItem* eat = smart_cast<CEatableItem*>(ii);
+		P.w_stringZ(ii->object().cNameSect());
+		P.w_u16(ammo ? ammo->m_boxCurr : eat ? eat->GetRemainingUses() : u16(1));
+		P.w_u8(u8(ii->GetCondition() * 100.f));
+	}
+	return true;
+}
+
+// The prices of an npc and its purse; from now on the client gets what it has for sale (MPC_OPEN). show: open the trade screen
+static const char* send_npc_shop(xrServer* S, xrClientData* CL, u16 npc, bool show)
+{
+	const u16 av = CL->mp_avatar_eid;
+	CActor* A; CInventoryOwner* io;
+	if (const char* r = check_npc(av, npc, A, io)) return r;
+	NET_Packet P;
+	P.w_begin(M_MP_TRADE);
+	P.w_u8(TR_OPEN); P.w_u16(npc); P.w_u8(show); P.w_u32(io->get_money());
+	mp_ctx_scope ctx(av);
+	::luabind::functor<bool> f;
+	if (!ai().script_engine().functor("mp_player.trade_profile", f) || !f((int)npc, &P)) return "npc does not trade";
+	CL->mp_open = npc;
+	CL->mp_open_money = io->get_money();
+	if (show) for (auto& h : CL->mp_held) h.second.cond = -1.f; // the client counts prices from the exact condition: send it again (mp_sync_item)
+	S->SendTo(CL->ID, P, net_flags(TRUE, TRUE));
+	return nullptr;
+}
+
+static void trade_tick(xrServer* S, xrClientData* CL) // somebody else traded with the npc we have open
+{
+	if (CL->mp_open == 0xffff || CL->mp_dead_av) return;
+	CInventoryOwner* io = smart_cast<CInventoryOwner*>(Level().Objects.net_Find(CL->mp_open)); // null: a box
+	if (io && io->is_alive() && io->get_money() != CL->mp_open_money && send_npc_shop(S, CL, CL->mp_open, false)) CL->mp_open = 0xffff;
+}
+
+static bool hook_open_trade(u16 av, u16 npc)
+{
+	xrServer* S = Level().Server;
+	IClient* c = S && mp_is_avatar(av) ? S->FindClient([av](IClient* cl) { xrClientData* x = static_cast<xrClientData*>(cl); return x->mp_remote && x->mp_has_avatar && x->mp_avatar_eid == av; }) : nullptr;
+	if (!c) return false;
+	if (const char* r = send_npc_shop(S, static_cast<xrClientData*>(c), npc, true)) Msg("! [mp] trade screen %u<->%u not opened: %s", (u32)av, (u32)npc, r);
 	return true;
 }
 
@@ -674,22 +743,31 @@ static void run_trade_msg(xrServer* S, xrClientData* CL, NET_Packet& P)
 		if (!read_ids(P, a) || !read_ids(P, b)) break;
 		trade_result(S, av, op, other, do_npc_trade(av, other, a, b), 0);
 		return;
+	case TR_GIFT:
+		if (!read_ids(P, a)) break;
+		trade_result(S, av, op, other, do_npc_trade(av, other, a, b, true), 0);
+		return;
+	case TR_OPEN:
+		if (const char* r = send_npc_shop(S, CL, other, true)) trade_result(S, av, op, other, r, 0);
+		return;
 	case TR_OFFER:
 		{
-			if (!read_ids(P, a) || !read_ids(P, b) || P.r_elapsed() < 4) break;
+			if (!read_ids(P, a) || !read_ids(P, b) || P.r_elapsed() < 4 || a.size() + b.size() > 64) break; // 64: the names of the items have to fit in a packet
 			const int money = P.r_s32();
 			auto it = s_offers.find(av);
 			CActor* A = av_actor(av); CActor* B = mp_is_avatar(other) && other != av ? av_actor(other) : nullptr;
 			if (it != s_offers.end() && now - it->second.at < 1000) { trade_result(S, av, op, other, "offers too fast", 0); return; }
 			if (!A || !B || !B->g_Alive() || A->Position().distance_to(B->Position()) > g_mp_trade_range) { trade_result(S, av, op, other, "partner not available", 0); return; }
-			Offer o = {other, ++s_offer_id, now, a, b, money};
-			s_offers[av] = o;
+			Offer o = {other, s_offer_id + 1, now, a, b, money};
 			NET_Packet F;
 			F.w_begin(M_MP_TRADE);
 			F.w_u8(TR_OFFER); F.w_u16(av); F.w_u32(o.id);
 			F.w_u8(u8(a.size())); for (u16 i : a) F.w_u16(i);
 			F.w_u8(u8(b.size())); for (u16 i : b) F.w_u16(i);
 			F.w_s32(money);
+			if (!write_items(S, F, av, a) || !write_items(S, F, other, b)) { trade_result(S, av, op, other, "item is not owned by that party", 0); return; }
+			s_offers[av] = o;
+			++s_offer_id;
 			send_to_avatar(S, other, F);
 			Msg("[mp] trade offer %u: %u -> %u (%u for %u, money %d)", o.id, (u32)av, (u32)other, (u32)a.size(), (u32)b.size(), money);
 			trade_result(S, av, op, other, "ok", o.id);
@@ -709,6 +787,15 @@ static void run_trade_msg(xrServer* S, xrClientData* CL, NET_Packet& P)
 			return;
 		}
 	case TR_CANCEL:
+		{
+			auto it = other != av ? s_offers.find(other) : s_offers.end();
+			if (it != s_offers.end() && it->second.to == av) // no to an offer made to us
+			{
+				trade_result(S, other, op, av, "declined", it->second.id);
+				s_offers.erase(it);
+				return;
+			}
+		}
 		s_offers.erase(av);
 		trade_result(S, av, op, av, "ok", 0); // the partner field of a cancel result is the sender's own avatar id
 		return;

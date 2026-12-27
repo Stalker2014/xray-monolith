@@ -962,6 +962,18 @@ void mp_send_use(u16 id)
 	Msg("[mp] cl open %u", id);
 }
 
+// M_MP_TALK (13.19): 0 talk to this npc, 1 say the line with this id, 2 leave
+void mp_send_talk(u8 op, LPCSTR id, u16 npc)
+{
+	NET_Packet P;
+	P.w_begin(M_MP_TALK);
+	P.w_u8(op);
+	if (op == 0) P.w_u16(npc);
+	else if (op == 1) P.w_stringZ(id);
+	Level().Send(P, net_flags(TRUE, TRUE));
+	Level().Flush_Send_Buffer();
+}
+
 // GE_MP_ITEM (13.18): the worker's place, uses and condition of an item of ours or in the container we have open
 void mp_item_state(CActor* a, NET_Packet& P)
 {
@@ -975,6 +987,8 @@ void mp_item_state(CActor* a, NET_Packet& P)
 	if (!it || o->getDestroy()) return;
 	if (CEatableItem* e = smart_cast<CEatableItem*>(it)) e->SetRemainingUses(uses);
 	it->SetCondition(cond);
+	CInventoryOwner* npc = o->H_Parent() != a ? smart_cast<CInventoryOwner*>(o->H_Parent()) : nullptr;
+	if (npc && npc->is_alive() && place == eItemPlaceRuck && it->CurrPlace() != eItemPlaceRuck) npc->inventory().Ruck(it); // for sale (13.19); a taken weapon goes to the hands first
 	if (o->H_Parent() != a || !a->g_Alive() || (it->CurrPlace() == place && (place != eItemPlaceSlot || it->CurrSlot() == slot))) return;
 	Msg("[mp] cl item %u %s place %u/%u -> %u/%u", id, o->cNameSect().c_str(), (u32)it->CurrPlace(), (u32)it->CurrSlot(), place, slot);
 	CInventory& inv = a->inventory();

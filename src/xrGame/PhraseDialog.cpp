@@ -7,6 +7,7 @@
 #include "script_engine.h"
 #include "script_game_object.h"
 #include "actor.h"
+#include "../xrCore/mp_systime.h"
 
 
 //предикат для сортировки вектора фраз
@@ -138,6 +139,12 @@ bool CPhraseDialog::SayPhrase(DIALOG_SHARED_PTR& phrase_dialog, const shared_str
 			}
 		}
 
+		if (phrase_dialog->m_PhraseVector.empty() && MP_WORKER()) // mp: a dead end in one player's dialog ends that dialog, not the server
+		{
+			Msg("! [mp] no available phrase to say, dialog [%s] phrase [%s]", *phrase_dialog->m_DialogId, phrase_id.c_str());
+			phrase_dialog->m_bFinished = true;
+		}
+		else
         R_ASSERT2(
                 !phrase_dialog->m_PhraseVector.empty(),
                 make_string("No available phrase to say, dialog[%s]", *phrase_dialog->m_DialogId)

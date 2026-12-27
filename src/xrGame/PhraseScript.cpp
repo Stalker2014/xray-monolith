@@ -16,6 +16,7 @@ static u16 mp_dialog_player(const CGameObject* a, const CGameObject* b) // the a
 #include "ai_debug.h"
 #include "ui/xrUIXmlParser.h"
 #include "actor.h"
+#define Actor() (mp_ctx_actor() ? mp_ctx_actor() : (Actor)()) // the player in the dialog (mp_ctx_scope below)
 
 
 //загрузка из XML файла

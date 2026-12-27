@@ -51,6 +51,7 @@
 #include "CustomDevice.h"
 #include "CharacterPhysicsSupport.h"
 #include "ph_shell_interface.h"
+#include "mp_player.h"
 
 class CScriptBinderObject;
 
@@ -1351,6 +1352,7 @@ void CScriptGameObject::StartTrade(CScriptGameObject* obj)
 	CInventoryOwner* pOtherOwner = smart_cast<CInventoryOwner*>(&object());
 	if (!pOtherOwner)
 		return;
+	if (g_mp_open_trade_hook && g_mp_open_trade_hook(actor->ID(), object().ID())) return; // mp: on that player's screen
 
 	CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());
 	if (pGameSP)
@@ -1368,7 +1370,7 @@ void CScriptGameObject::StartUpgrade(CScriptGameObject* obj)
 		return;
 
 	CInventoryOwner* pOtherOwner = smart_cast<CInventoryOwner*>(&object());
-	if (!pOtherOwner)
+	if (!pOtherOwner || mp_is_avatar(actor->ID())) // mp: no repair and upgrade screen for remote players yet
 		return;
 
 	CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());

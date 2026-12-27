@@ -99,6 +99,7 @@ enum
 	M_MP_CTRL, // mp: client -> worker: 'I play' (send my own actor); worker -> client: vec3 position correction (13.12)
 	M_MP_AIM, // mp: client -> worker: vec3 origin, vec3 dir of the own actor's weapon (13.13)
 	M_MP_USE, // mp: client -> worker: u16 container (box or corpse) the player opens (13.18)
+	M_MP_TALK, // mp: both ways: a dialog with an npc, run on the worker (13.19)
 
 	MSG_FORCEDWORD = u32(-1)
 };

@@ -26,6 +26,12 @@ extern const char* (*g_mp_inv_event_hook)(u16 avatar, const char* ev, u16 dest, 
 extern const char* (*g_mp_trade_hook)(u16 a, u16 b, const char* items_a, const char* items_b, int money_a_to_b);
 // trade of an avatar with a living npc / trader at the stock prices; "ok" or the reason (lists are comma separated ids)
 extern const char* (*g_mp_npc_trade_hook)(u16 avatar, u16 npc, const char* sell, const char* buy);
+// a dialog of a player runs on the worker (mp_dialog_sv.cpp): a line the npc says, or with a caption an iconed message, goes to the player's client. Null: stock window
+extern void (*g_mp_talk_line_hook)(const char* caption, const char* text, const char* texture, const char* templ);
+// a script starts a talk (npc:run_talk_dialog): on the client of that player
+extern void (*g_mp_run_talk_hook)(u16 avatar, u16 npc);
+// a dialog script opens the trade screen: it opens on the client of that player. True: `avatar` is a remote player
+extern bool (*g_mp_open_trade_hook)(u16 avatar, u16 npc);
 extern int (*g_mp_val_count_hook)(int category, int what); // validation counters (category 0..3 = move,hit,packet,perm; what 0 violations, 1 kicks, 2 bans)       // story campaign switch (default OFF): cvar mp_story_campaign / -mp_story
 
 struct mp_ctx_scope             // RAII: run engine code on behalf of a player

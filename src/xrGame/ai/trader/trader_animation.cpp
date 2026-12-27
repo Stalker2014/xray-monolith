@@ -3,6 +3,7 @@
 #include "ai_trader.h"
 #include "../../script_callback_ex.h"
 #include "../../game_object_space.h"
+#include "../../../xrCore/mp_systime.h"
 
 
 /////////////////////////////////////////////////////////////////////////////////////////
@@ -102,6 +103,9 @@ void CTraderAnimation::update_frame()
 	if (!m_motion_global)
 	{
 		m_trader->callback(GameObject::eTraderGlobalAnimationRequest)();
+		if (MP_MIRROR()) // mp: the script that picks the animations runs on the worker. ponytail: the idle one only, send the name to see the rest
+			for (LPCSTR idle : {"idle", "idle_0_def_0", "sit"}) // Sidorovich at his desk, leaning, the forester
+				if (smart_cast<IKinematicsAnimated*>(m_trader->Visual())->ID_Cycle_Safe(idle)) { set_animation(idle); break; }
 		if (m_anim_global) m_motion_head.invalidate();
 	}
 

@@ -30,4 +30,6 @@ void mp_val_queue_event(xrClientData* CL, u16 type, NET_Packet& P);      // net 
 void mp_val_violation(xrClientData* CL, int cat, const char* why);      // any thread: one strike
 void mp_val_tick(xrServer* S);                                           // main thread, before the client list is built: apply kicks and bans
 void mp_val_drain(xrServer* S, xrClientData* CL);                        // main thread: validate and execute the queued events of one client
+void mp_talk_msg(xrServer* S, xrClientData* CL, NET_Packet& P);              // main thread: one M_MP_TALK of a client (mp_dialog_sv.cpp)
+void mp_talk_tick(xrServer* S, xrClientData* CL);                        // main thread, every pass: end a dialog that cannot go on
 void mp_val_load_ini();                                                  // [mp_validation] of axr_options.ltx
