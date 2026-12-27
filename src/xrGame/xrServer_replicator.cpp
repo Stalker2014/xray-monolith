@@ -170,7 +170,7 @@ static int mp_classify_base(CSE_Abstract* E)
 		return (E->cast_human_abstract() || E->cast_monster_abstract()) ? MPC_NPC : MPC_NONE;
 	}
 	if (E->cast_inventory_item() && E->ID_Parent == 0xffff && smart_cast<CSE_ALifeItem*>(E)) return MPC_ITEM;
-	if (E->ID_Parent == 0xffff && smart_cast<CSE_ALifeInventoryBox*>(E)) return MPC_BOX;
+	if (E->ID_Parent == 0xffff && (smart_cast<CSE_ALifeInventoryBox*>(E) || smart_cast<CSE_ALifeTrader*>(E))) return MPC_BOX; // traders (Sidorovich) sit still too
 	return MPC_NONE;
 }
 
@@ -213,13 +213,22 @@ static void mp_show_items(CSE_Abstract* parent)
 	}
 }
 
+// A living npc the player trades with: what the trade screen offers, its backpack
+static bool mp_for_sale(u16 owner, u16 item)
+{
+	CEntityAlive* o = smart_cast<CEntityAlive*>(Level().Objects.net_Find(owner));
+	if (!o || !o->g_Alive()) return true; // a box or a corpse: everything
+	CInventoryItem* ii = smart_cast<CInventoryItem*>(Level().Objects.net_Find(item));
+	return ii && ii->CurrPlace() == eItemPlaceRuck;
+}
+
 static int mp_classify(xrClientData* CL, CSE_Abstract* E)
 {
 	if (E->ID == CL->mp_avatar_eid) return MPC_NONE; // a client never gets its own avatar back
 	if (E->ID_Parent == CL->mp_avatar_eid) // our own inventory, once we have our actor
 		return CL->mp_own_sent == CL->mp_avatar_eid && E->owner && E->net_Ready && E->cast_inventory_item() ? MPC_OWN : MPC_NONE;
-	if (E->ID_Parent != 0xffff && E->ID_Parent == CL->mp_open)
-		return CL->mp_known.count(CL->mp_open) && E->owner && E->net_Ready && E->cast_inventory_item() ? MPC_OPEN : MPC_NONE;
+	if (E->ID_Parent != 0xffff && E->ID_Parent == CL->mp_open && !s_mp_shown.count(E->ID))
+		return CL->mp_known.count(CL->mp_open) && E->owner && E->net_Ready && E->cast_inventory_item() && mp_for_sale(CL->mp_open, E->ID) ? MPC_OPEN : MPC_NONE;
 	if (E->ID_Parent != 0xffff) // a held item: only while it shows and the client knows its owner
 		return s_mp_shown.count(E->ID) && CL->mp_known.count(E->ID_Parent) ? MPC_CHILD : MPC_NONE;
 	return mp_classify_base(E);

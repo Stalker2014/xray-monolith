@@ -131,6 +131,7 @@ public:
 	bool IsInvUpgradeEnabled() { return m_bAllowInvUpgrade; }
 
 	CInventoryOwner* GetTalkPartner() { return m_pTalkPartner; }
+	void mp_leave_talk(); // mp: this object goes away (respawn, disconnect, out of range): the other one must not keep a pointer to it
 	virtual void NewPdaContact(CInventoryOwner*);
 	virtual void LostPdaContact(CInventoryOwner*);
 

@@ -95,6 +95,7 @@ void CAI_Trader::BoneCallback(CBoneInstance* B)
 
 void CAI_Trader::LookAtActor(CBoneInstance* B)
 {
+	if (!Level().CurrentEntity()) return; // mp: a client whose actor is not there yet
 	Fvector dir;
 	dir.sub(Level().CurrentEntity()->Position(), Position());
 
@@ -283,6 +284,7 @@ void CAI_Trader::Die(CObject* who)
 
 void CAI_Trader::net_Destroy()
 {
+	mp_leave_talk();
 	inherited::net_Destroy();
 	CScriptEntity::net_Destroy();
 }

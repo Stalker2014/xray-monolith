@@ -158,10 +158,13 @@ void CUICharacterInfo::InitCharacter(u16 id)
 
 	CSE_ALifeTraderAbstract* T = ch_info_get_from_id(m_ownerID);
 
-	CCharacterInfo chInfo;
-	chInfo.Init(T);
+	CInventoryOwner* io = T ? nullptr : smart_cast<CInventoryOwner*>(Level().Objects.net_Find(id)); // mp: a client has no server entity: what the object got at its spawn
+	if (!T && !io) return;
+	CCharacterInfo trader_info;
+	if (T) trader_info.Init(T);
+	CCharacterInfo& chInfo = T ? trader_info : io->CharacterInfo();
 
-	if (m_icons[eName]) { m_icons[eName]->TextItemControl()->SetTextST(T->m_character_name.c_str()); }
+	if (m_icons[eName]) { m_icons[eName]->TextItemControl()->SetTextST(T ? T->m_character_name.c_str() : io->Name()); }
 	if (m_icons[eRank]) { m_icons[eRank]->TextItemControl()->SetTextST(GetRankAsText(chInfo.Rank().value())); }
 	if (m_icons[eCommunity]) { m_icons[eCommunity]->TextItemControl()->SetTextST(chInfo.Community().id().c_str()); }
 	if (m_icons[eReputation])

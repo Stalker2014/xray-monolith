@@ -4462,6 +4462,7 @@
       <PrecompiledHeaderOutputFile>$(IntDir)$(ProjectName)_script.pch</PrecompiledHeaderOutputFile>
     </ClCompile>
     <ClCompile Include="mp_inventory_sv.cpp" />
+    <ClCompile Include="mp_dialog_sv.cpp" />
     <ClCompile Include="xrServer_replicator.cpp" />
     <ClCompile Include="xrServer_updates_compressor.cpp" />
     <ClCompile Include="xr_dsa_signer.cpp" />

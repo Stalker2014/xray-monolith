@@ -28,6 +28,7 @@
 #include "Bolt.h"
 #include "string_table.h"
 #include "map_manager.h"
+#include "../xrCore/mp_systime.h"
 
 CInventoryOwner::CInventoryOwner()
 {
@@ -169,6 +170,7 @@ BOOL CInventoryOwner::net_Spawn(CSE_Abstract* DC)
 
 void CInventoryOwner::net_Destroy()
 {
+	mp_leave_talk();
 	CAttachmentOwner::net_Destroy();
 
 	inventory().Clear();
@@ -297,6 +299,16 @@ void CInventoryOwner::StopTalk()
 	CUIGameSP* ui_sp = smart_cast<CUIGameSP*>(CurrentGameUI());
 	if (ui_sp && ui_sp->TalkMenu->IsShown())
 		ui_sp->TalkMenu->Stop();
+}
+
+void CInventoryOwner::mp_leave_talk()
+{
+	CUIGameSP* ui_sp = MP_MIRROR() ? smart_cast<CUIGameSP*>(CurrentGameUI()) : nullptr;
+	if (ui_sp && ui_sp->TalkMenu->IsShown() && (ui_sp->TalkMenu->OthersInvOwner() == this || m_bTalking)) ui_sp->TalkMenu->StopTalk();
+	CInventoryOwner* other = m_bTalking ? m_pTalkPartner : nullptr;
+	if (!other) return;
+	StopTalk();
+	if (other->GetTalkPartner() == this) other->StopTalk();
 }
 
 bool CInventoryOwner::IsTalking()

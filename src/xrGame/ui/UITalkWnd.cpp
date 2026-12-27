@@ -19,6 +19,11 @@
 #include "../../xrEngine/cameraBase.h"
 #include "UIXmlInit.h"
 #include "UI3tButton.h"
+#include "../../xrCore/mp_systime.h"
+#include "../ai_space.h"
+#include "../../xrServerEntities/script_engine.h"
+
+void mp_send_talk(u8 op, LPCSTR id, u16 npc);
 
 CUITalkWnd::CUITalkWnd()
 {
@@ -73,11 +78,12 @@ void CUITalkWnd::InitTalkDialog()
 	//очистить лог сообщений
 	UITalkDialogWnd->ClearAll();
 
-	InitOthersStartDialog();
+	m_mp_wait = false;
+	if (!MP_MIRROR()) InitOthersStartDialog();
 	NeedUpdateQuestions();
 	Update();
 
-	UITalkDialogWnd->mechanic_mode = m_pOthersInvOwner->SpecificCharacter().upgrade_mechanic();
+	UITalkDialogWnd->mechanic_mode = !MP_MIRROR() && m_pOthersInvOwner->SpecificCharacter().upgrade_mechanic(); // mp: no repair screen on a client yet
 	UITalkDialogWnd->SetOsoznanieMode(m_pOthersInvOwner->NeedOsoznanieMode());
 	UITalkDialogWnd->Show();
 	UITalkDialogWnd->UpdateButtonsLayout(b_disable_break, m_pOthersInvOwner->IsTradeEnabled());
@@ -108,6 +114,7 @@ void CUITalkWnd::NeedUpdateQuestions()
 
 void CUITalkWnd::UpdateQuestions()
 {
+	if (MP_MIRROR()) { m_bNeedToUpdateQuestions = false; return; } // mp: they come from the worker
 	UITalkDialogWnd->ClearQuestions();
 
 	//если нет активного диалога, то
@@ -207,6 +214,7 @@ void CUITalkWnd::Update()
 	if (g_actor && m_pActor && !m_pActor->IsTalking())
 	{
 		StopTalk();
+		if (MP_MIRROR()) return; // mp: the partner may be gone
 	}
 	else
 	{
@@ -258,6 +266,12 @@ void CUITalkWnd::Show(bool status)
 
 			if (m_pActor->IsTalking())
 				m_pActor->StopTalk();
+			if (MP_MIRROR()) // mp
+			{
+				if (m_pOthersInvOwner) m_pOthersInvOwner->StopTalk();
+				m_pOthersInvOwner = NULL;
+				if (!m_mp_quiet) mp_send_talk(2, nullptr, 0);
+			}
 
 			m_pActor = NULL;
 		}
@@ -277,6 +291,12 @@ void CUITalkWnd::ToTopicMode()
 void CUITalkWnd::AskQuestion()
 {
 	if (m_bNeedToUpdateQuestions) return; //quick dblclick:(
+	if (MP_MIRROR())
+	{
+		if (!m_mp_wait) mp_send_talk(1, UITalkDialogWnd->m_ClickedQuestionID.c_str(), 0);
+		m_mp_wait = true;
+		return;
+	}
 	shared_str phrase_id;
 
 	//игрок выбрал тему разговора
@@ -336,6 +356,12 @@ void CUITalkWnd::AddAnswer(const shared_str& text, LPCSTR SpeakerName)
 
 void CUITalkWnd::SwitchToTrade()
 {
+	if (MP_MIRROR()) // mp: prices and stock come first, then the screen opens (mp_client.on_trade)
+	{
+		::luabind::functor<void> f;
+		if (m_pOthersInvOwner->IsTradeEnabled() && ai().script_engine().functor("mp_client.open_trade", f)) f(m_pOthersInvOwner->object_id());
+		return;
+	}
 	if (m_pOurInvOwner->IsTradeEnabled() && m_pOthersInvOwner->IsTradeEnabled())
 	{
 		CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());
@@ -352,6 +378,7 @@ void CUITalkWnd::SwitchToTrade()
 
 void CUITalkWnd::SwitchToUpgrade()
 {
+	if (MP_MIRROR()) return; // mp: not there yet
 	//if ( m_pOurInvOwner->IsInvUpgradeEnabled() && m_pOthersInvOwner->IsInvUpgradeEnabled() )
 	{
 		CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());
@@ -440,6 +467,51 @@ void CUITalkWnd::StopSnd()
 void CUITalkWnd::AddIconedMessage(LPCSTR caption, LPCSTR text, LPCSTR texture_name, LPCSTR templ_name)
 {
 	UITalkDialogWnd->AddIconedAnswer(caption, text, texture_name, templ_name);
+}
+
+void CUITalkWnd::mp_receive(NET_Packet& P)
+{
+	const u8 flags = P.r_u8(); // 1 opens the window, 2 trade button, 4 cannot be left, 8 over
+	const u16 npc = P.r_u16();
+	if (flags & 1)
+	{
+		CInventoryOwner* io = smart_cast<CInventoryOwner*>(Level().Objects.net_Find(npc));
+		if (!io || !Actor()->g_Alive()) { mp_send_talk(2, nullptr, 0); return; }
+		io->EnableTalk(); // the worker has decided
+		io->bDisableBreakDialog = !!(flags & 4);
+		m_mp_quiet = true;
+		Actor()->RunTalkDialog(io, false);
+		m_mp_quiet = false;
+	}
+	Msg("[mp] cl talk npc=%u flags=%u shown=%d", npc, flags, IsShown() ? 1 : 0);
+	if (!IsShown() || !m_pOthersInvOwner || m_pOthersInvOwner->object_id() != npc)
+	{
+		if (flags & 1) mp_send_talk(2, nullptr, 0);
+		return;
+	}
+	m_mp_wait = false;
+	if (flags & 2) m_pOthersInvOwner->EnableTrade();
+	else m_pOthersInvOwner->DisableTrade();
+	xr_string s[4];
+	for (u8 n = P.r_u8(); n; --n)
+	{
+		const u8 who = P.r_u8(); // 0 the npc, 1 we, 2 iconed message
+		for (int i = 0; i < (who == 2 ? 4 : 1); ++i) P.r_stringZ(s[i]);
+		Msg("[mp] cl talk line %u %s", who, s[0].c_str());
+		if (who == 2) AddIconedMessage(s[0].c_str(), s[1].c_str(), s[2].c_str(), s[3].c_str());
+		else AddAnswer(s[0].c_str(), who ? m_pOurInvOwner->Name() : m_pOthersInvOwner->Name());
+	}
+	UITalkDialogWnd->ClearQuestions();
+	const u8 n = P.r_u8();
+	for (u8 i = 0; i < n; ++i)
+	{
+		P.r_stringZ(s[0]);
+		P.r_stringZ(s[1]);
+		const bool last = !!P.r_u8();
+		Msg("[mp] cl talk choice %u %s %s", i, s[0].c_str(), s[1].c_str());
+		AddQuestion(s[1].c_str(), s[0].c_str(), i, last);
+	}
+	if (flags & 8) StopTalk();
 }
 
 void CUITalkWnd::StopTalk()

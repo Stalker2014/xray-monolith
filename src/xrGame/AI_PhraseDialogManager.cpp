@@ -32,6 +32,7 @@ void CAI_PhraseDialogManager::ReceivePhrase(DIALOG_SHARED_PTR& phrase_dialog)
 #include "uigamesp.h"
 #include "level.h"
 #include "ui/UItalkWnd.h"
+#include "mp_player.h"
 
 void CAI_PhraseDialogManager::AnswerPhrase(DIALOG_SHARED_PTR& phrase_dialog)
 {
@@ -72,6 +73,8 @@ void CAI_PhraseDialogManager::AnswerPhrase(DIALOG_SHARED_PTR& phrase_dialog)
 		shared_str phrase_id = phrase_dialog->PhraseList()[phrase_num]->GetID();
 
 		CUIGameSP* pGameSP = smart_cast<CUIGameSP*>(CurrentGameUI());
+		if (g_mp_talk_line_hook) g_mp_talk_line_hook(nullptr, phrase_dialog->GetPhraseText(phrase_id), nullptr, nullptr); // mp
+		else
 		pGameSP->TalkMenu->AddAnswer(phrase_dialog->GetPhraseText(phrase_id), pInvOwner->Name());
 
 		CPhraseDialogManager::SayPhrase(phrase_dialog, phrase_id);

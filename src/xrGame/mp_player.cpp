@@ -57,6 +57,9 @@ const char* (*g_mp_inv_event_hook)(u16, const char*, u16, u16, u16, const char*)
 const char* (*g_mp_trade_hook)(u16, u16, const char*, const char*, int) = nullptr;
 int (*g_mp_val_count_hook)(int, int) = nullptr;
 const char* (*g_mp_npc_trade_hook)(u16, u16, const char*, const char*) = nullptr;
+void (*g_mp_talk_line_hook)(const char*, const char*, const char*, const char*) = nullptr;
+bool (*g_mp_open_trade_hook)(u16, u16) = nullptr;
+void (*g_mp_run_talk_hook)(u16, u16) = nullptr;
 
 CActor* mp_actor_near(const CObject* o)
 {

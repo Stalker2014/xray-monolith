@@ -18,6 +18,9 @@
 #include "file_transfer.h"
 #include "message_filter.h"
 #include "../xrphysics/iphworld.h"
+#include "script_engine.h"
+#include "UIGameSP.h"
+#include "ui/UITalkWnd.h"
 
 extern LPCSTR map_ver_string;
 
@@ -163,6 +166,18 @@ void CLevel::ClientReceive()
 				Fvector p;
 				P->r_vec3(p);
 				mp_play_correction(p);
+			}
+			break;
+		case M_MP_TALK:
+			{
+				CUIGameSP* ui = smart_cast<CUIGameSP*>(CurrentGameUI());
+				if (ui && g_actor) ui->TalkMenu->mp_receive(*P);
+			}
+			break;
+		case M_MP_TRADE:
+			{
+				::luabind::functor<void> f;
+				if (g_actor && ai().script_engine().functor("mp_client.on_trade", f)) f(P);
 			}
 			break;
 		case M_MP_FX:

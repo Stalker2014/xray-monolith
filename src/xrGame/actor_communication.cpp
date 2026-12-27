@@ -30,6 +30,7 @@
 #include "ai/monsters/basemonster/base_monster.h"
 #include "ai/trader/ai_trader.h"
 #include "Flashlight.h"
+#include "mp_player.h"
 
 void CActor::AddGameNews(GAME_NEWS_DATA& news_data)
 {
@@ -123,6 +124,7 @@ void CActor::TryToTalk()
 void CActor::RunTalkDialog(CInventoryOwner* talk_partner, bool disable_break)
 {
 	//предложить поговорить с нами
+	if (g_mp_run_talk_hook) { g_mp_run_talk_hook(ID(), talk_partner->object_id()); return; } // mp
 	if (talk_partner->OfferTalk(this))
 	{
 		StartTalk(talk_partner);

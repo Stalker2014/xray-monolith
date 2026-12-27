@@ -78,7 +78,8 @@ public:
 	// mp: playable client (docs/protocol.md 13.12). Set by the net thread, consumed on the main thread like mp_req.
 	BOOL mp_play; // sent M_MP_CTRL: wants its own actor spawned and corrections
 	u16 mp_own_sent; // entity id of the own actor this client was sent (0xffff none)
-	u16 mp_open; // box or corpse the player has open (M_MP_USE): the client gets its contents. 0xffff none
+	u16 mp_open; // box or corpse the player has open (M_MP_USE): the client gets its contents. Or the living npc it trades with (13.19): what is for sale. 0xffff none
+	u32 mp_open_money; // money of that npc last sent
 	BOOL mp_in_set; // mp_req came with input state (yaw, pitch, mstate)
 	float mp_in_myaw, mp_in_tyaw, mp_in_pitch;
 	u16 mp_in_mstate;
