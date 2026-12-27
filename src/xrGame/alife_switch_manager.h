@@ -55,6 +55,8 @@ public:
 	// actor is only the reference while there are neither avatars nor explicit anchors.
 	struct mp_avatar_t { ALife::_OBJECT_ID id; Fvector pos; };
 	xr_map<u32, mp_avatar_t> m_avatars; // player id -> avatar
+	xr_set<ALife::_OBJECT_ID> m_parked; // avatars of players who are away (mp_persist_sv.cpp): offline until the player is back
+	bool m_parking = false; // one of them is going offline: client_data is kept
 	bool is_avatar(ALife::_OBJECT_ID id) const
 	{
 		for (auto& kv : m_avatars) if (kv.second.id == id) return true;

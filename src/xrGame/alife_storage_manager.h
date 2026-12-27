@@ -23,7 +23,6 @@ protected:
 	LPCSTR m_section;
 
 private:
-	void prepare_objects_for_save();
 	void load(void* buffer, const u32& buffer_size, LPCSTR file_name);
 
 public:
@@ -32,6 +31,8 @@ public:
 	bool load(LPCSTR save_name = 0);
 	void save(LPCSTR save_name = 0, bool update_name = true);
 	void save(NET_Packet& net_packet);
+	void prepare_objects_for_save();
+	void serialize(IWriter& stream); // the uncompressed content of a saved game
 };
 
 #include "alife_storage_manager_inline.h"

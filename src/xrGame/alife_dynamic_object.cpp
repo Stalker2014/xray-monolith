@@ -319,6 +319,9 @@ void CSE_ALifeDynamicObject::clear_client_data()
 	if (!client_data.empty())
 		Msg						("CSE_ALifeDynamicObject::switch_offline: client_data is cleared for [%d][%s]",ID,name_replace());
 #endif // DEBUG
+#if !MP_CLIENT_BUILD
+	if (ai().get_alife() && ai().alife().m_parking) return; // mp: a player leaves (mp_persist_sv.cpp)
+#endif
 	if (!keep_saved_data_anyway())
 		client_data.clear();
 }

@@ -194,6 +194,10 @@ protected:
 	BOOL UdpHasBandwidth(IClient* C);
 
 
+public:
+	bool UdpClientKey(ClientID id, string128& hex); // public key of a UDP client; "" and false for any other
+protected:
+
 	xr_vector<IBannedClient*> BannedAddresses;
 	ip_filter m_ip_filter;
 

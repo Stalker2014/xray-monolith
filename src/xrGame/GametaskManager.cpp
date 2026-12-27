@@ -53,6 +53,11 @@ CGameTaskManager::CGameTaskManager(u16 owner) : m_owner(owner)
 	m_flags.set(eChanged, TRUE);
 	m_gametasks = NULL;
 
+	if (m_owner) // mp: a player who comes back after a restart: the tasks are in the registry, the spots of other players look the same
+	{
+		mp_ctx_scope ctx(m_owner);
+		for (auto& k : GetGameTasks()) if (k.game_task) { k.game_task->m_owner = m_owner; k.game_task->CreateMapLocation(true); }
+	}
 	if (m_owner == 0 && g_active_task_id.size())
 	{
 		CGameTask* t = HasGameTask(g_active_task_id, true);

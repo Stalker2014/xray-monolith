@@ -3,6 +3,7 @@
 // the Lua side (db.storage pstor) is moved by mp_player.on_respawn (content/scripts/mp_player.script).
 #include "pch_script.h"
 #include "mp_player.h"
+#include "mp_persist.h"
 #include "Level.h"
 #include "map_manager.h"
 #include "ai_space.h"
@@ -48,6 +49,7 @@ void mp_player_migrate(u16 old_id, u16 new_id)
 		++moved_personal;
 	}
 	Level().RekeyPlayer(old_id, new_id);
+	mp_persist_rekey(old_id, new_id);
 	Msg("[mp] player state moved %u -> %u (personal goodwill entries re-keyed: %u)", (u32)old_id, (u32)new_id, moved_personal);
 	::luabind::functor<void> f;
 	if (ai().script_engine().functor("mp_player.on_respawn", f)) f((int)old_id, (int)new_id);

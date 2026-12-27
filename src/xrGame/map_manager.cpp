@@ -68,7 +68,8 @@ void SLocationKey::save(IWriter& stream)
 	stream.w(&object_id, sizeof(object_id));
 
 	stream.w_stringZ(spot_type);
-	stream.w_u8(0);
+	stream.w_u8(owner != 0xffff); // mp: unused (0) in a stock save; 1: the owner follows
+	if (owner != 0xffff) stream.w_u16(owner);
 	location->save(stream);
 }
 
@@ -77,7 +78,7 @@ void SLocationKey::load(IReader& stream)
 	stream.r(&object_id, sizeof(object_id));
 
 	stream.r_stringZ(spot_type);
-	stream.r_u8();
+	if (stream.r_u8() == 1) owner = stream.r_u16();
 
 	location = xr_new<CMapLocation>(*spot_type, object_id);
 

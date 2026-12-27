@@ -35,6 +35,7 @@
 #include "stalker_animation_manager.h"
 #include "../xrCDB/xr_area.h"
 #include "../xrEngine/GameMtlLib.h"
+#include "mp_persist.h"
 
 float g_mp_rep_radius = 200.f;
 int g_mp_rep_hz = 20; // NPC samples are ~100 ms apart: sampling at 20 Hz halves the age of the newest one on the mirror
@@ -742,7 +743,7 @@ void xrServer::mp_UpdateAvatars()
 		for (xrClientData* X : cls) alive |= X->ID.value() == pid;
 		if (alive) { ++i; continue; }
 		mp_forget_avatar(pid);
-		mp_avatar_remove(pid);
+		if (!mp_persist_detach(pid)) mp_avatar_remove(pid);
 		mp_avatar_pids.erase(mp_avatar_pids.begin() + i);
 	}
 
@@ -752,6 +753,20 @@ void xrServer::mp_UpdateAvatars()
 		if (!X->mp_has_avatar)
 		{
 			if (!ai().get_alife() || !ai().alife().graph().actor()) continue;
+			string128 key;
+			UdpClientKey(X->ID, key);
+			float health = 1.f;
+			const int back = mp_persist_attach(X->ID.value(), key, X->mp_avatar_eid, X->mp_pos, health);
+			if (back == 2) continue;
+			if (back)
+			{
+				X->mp_has_avatar = TRUE;
+				X->mp_move_t = now;
+				X->mp_health = health * 100.f;
+				if (health <= 0.f) { X->mp_dead_av = TRUE; X->mp_death_t = now - u32(g_mp_respawn_s * 1000.f); } // left dead: the respawn below, next tick
+				mp_avatar_pids.push_back(X->ID.value());
+				continue;
+			}
 			Fvector p = ai().alife().graph().actor()->o_Position; // spawn where the worker's ghost actor stands
 			if (!mp_avatar_add(X->ID.value(), p, &X->mp_pos, ai().alife().graph().actor()->m_tNodeID)) continue;
 			X->mp_has_avatar = TRUE;
@@ -762,6 +777,7 @@ void xrServer::mp_UpdateAvatars()
 				auto av = sim->m_avatars.find(X->ID.value());
 				if (av != sim->m_avatars.end()) X->mp_avatar_eid = av->second.id;
 			}
+			mp_persist_created(X->ID.value(), key, X->mp_avatar_eid);
 			Msg("[mp] client 0x%08x avatar created at (%.1f,%.1f,%.1f)", X->ID.value(), X->mp_pos.x, X->mp_pos.y, X->mp_pos.z);
 			continue;
 		}

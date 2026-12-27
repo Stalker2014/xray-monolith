@@ -719,6 +719,13 @@ public:
 
 #if !MP_CLIENT_BUILD
 void mp_val_print_stats(); // mp_inventory_sv.cpp
+void mp_persist_request(); // mp_persist_sv.cpp
+class CCC_MpSave : public IConsole_Command
+{
+public:
+	CCC_MpSave(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = true; }
+	virtual void Execute(LPCSTR) { mp_persist_request(); }
+};
 class CCC_MpValStats : public IConsole_Command
 {
 public:
@@ -3605,6 +3612,8 @@ void CCC_RegisterCommands()
 	CMD1(CCC_MpRoundTrip, "mp_rt_test");
 	CMD2(CCC_MpEntityOp, "mp_kill", 0);
 	CMD2(CCC_MpEntityOp, "mp_release", 1);
+	{ extern int g_mp_persist_interval, g_mp_persist_budget; CMD4(CCC_Integer, "mp_persist_interval", &g_mp_persist_interval, 5, 3600); CMD4(CCC_Integer, "mp_persist_budget", &g_mp_persist_budget, 10, 10000); }
+	CMD1(CCC_MpSave, "mp_save");
 	CMD2(CCC_MpPlayer, "mp_player_add", 0);
 	CMD2(CCC_MpPlayer, "mp_player_move", 1);
 	CMD2(CCC_MpPlayer, "mp_player_remove", 2);
