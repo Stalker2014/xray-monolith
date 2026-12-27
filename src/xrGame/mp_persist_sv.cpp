@@ -14,7 +14,6 @@
 #include "alife_graph_registry.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "xrServer_Objects_ALife_Items.h"
-#include "eatable_item.h"
 #include "script_engine.h"
 #include "net_queue.h"
 #include "../xrEngine/igame_persistent.h"
@@ -58,7 +57,7 @@ sqlite3* s_db = nullptr;
 s64 s_gen = 0;                        // last generation given out
 std::map<std::string, Player> s_players; // by transport key. Main thread only, like everything here except the job slot
 std::vector<u16> s_leaving;           // avatars to park at the next snapshot moment
-bool s_request = false, s_confirmed = false, s_orphans = false;
+bool s_request = false, s_confirmed = false, s_loaded = false;
 u32 s_last = 0, s_up = 0, s_wait = 0, s_cost_ms = 0;
 
 std::mutex s_m;
@@ -181,7 +180,7 @@ void item_row(CSE_ALifeDynamicObject* o, std::vector<ItemRow>& out)
 	int count = -1;
 	if (CSE_ALifeItemAmmo* a = smart_cast<CSE_ALifeItemAmmo*>(o)) count = a->a_elapsed;
 	else if (CSE_ALifeItemWeapon* w = smart_cast<CSE_ALifeItemWeapon*>(o)) count = w->a_elapsed;
-	else if (CEatableItem* e = smart_cast<CEatableItem*>(Level().Objects.net_Find(o->ID))) count = e->GetRemainingUses();
+	else if (o->ID_Parent != 0xffff && o->client_data.size() >= 8 && pSettings->line_exist(o->s_name, "max_uses")) count = o->client_data[7]; // CEatableItem::save: place, condition, no physics, uses
 	const int place = o->client_data.size() >= 2 ? *(const u16*)o->client_data.data() : -1; // CInventoryItem::save begins with it
 	out.push_back({o->ID, o->ID_Parent, o->s_name.c_str(), i->m_fCondition, count, place});
 }
@@ -261,13 +260,14 @@ void mp_persist_boot(IGame_Persistent::params& p)
 
 	s64 use = 0;
 	{
-		Stmt s("SELECT gen,scop,scop_crc,scoc,scoc_crc,attempts FROM snapshot ORDER BY gen DESC");
+		// one that failed to come up MAX_ATTEMPTS times goes behind the others, not away: the cause may be the content or the exe
+		xr_sprintf(sql, "SELECT gen,scop,scop_crc,scoc,scoc_crc,attempts FROM snapshot ORDER BY attempts>=%d, gen DESC", MAX_ATTEMPTS);
+		Stmt s(sql);
 		while (!use && s.row())
 		{
 			const void *w = sqlite3_column_blob(s.s, 1), *l = sqlite3_column_blob(s.s, 3);
 			const int wn = sqlite3_column_bytes(s.s, 1), ln = sqlite3_column_bytes(s.s, 3);
 			if (!w || !l || wn < 16 || crc32(w, u32(wn)) != u32(s.ci(2)) || crc32(l, u32(ln)) != u32(s.ci(4))) { Msg("! [mp] persist: generation %lld is DAMAGED, trying the one before", s.ci(0)); continue; }
-			if (s.ci(5) >= MAX_ATTEMPTS) { Msg("! [mp] persist: generation %lld failed to come up %lld times, trying the one before", s.ci(0), s.ci(5)); continue; }
 			string_path f1, f2;
 			scratch(f1, ".scop"); scratch(f2, ".scoc");
 			VerifyPath(f1);
@@ -276,6 +276,7 @@ void mp_persist_boot(IGame_Persistent::params& p)
 		}
 	}
 	if (rows && !use) refuse("%s has %lld generations and none of them is usable", path, rows);
+	if (use && use != s_gen) Msg("! [mp] persist: the newest generation is %lld, going back to %lld (damaged, or failed to come up %d times)", s_gen, use, MAX_ATTEMPTS);
 	if (use)
 	{
 		xr_sprintf(sql, "UPDATE snapshot SET attempts=attempts+1 WHERE gen=%lld", use);
@@ -297,8 +298,8 @@ void mp_persist_boot(IGame_Persistent::params& p)
 // After that load: all players are away
 void mp_persist_loaded(CALifeSimulator* sim)
 {
-	if (!s_on || !s_resumed || s_orphans) return;
-	s_orphans = true;
+	if (!s_on || !s_resumed || s_loaded) return;
+	s_loaded = true;
 	for (auto it = s_players.begin(); it != s_players.end();)
 	{
 		CSE_ALifeDynamicObject* o = ai().alife().objects().object(it->second.eid, true);
