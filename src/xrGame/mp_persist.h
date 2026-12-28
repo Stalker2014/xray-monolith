@@ -2,8 +2,10 @@
 // mp (server only): persistence of the level worker (mp_persist_sv.cpp, docs/research/phase4-design.md). Main thread only.
 #include "../xrEngine/igame_persistent.h"
 class CALifeSimulator;
+class CALifeObjectRegistry;
 
 void mp_persist_boot(IGame_Persistent::params& p);  // first simulator: open the database, resume
+void mp_persist_place(CALifeObjectRegistry& objects); // during a load: the ghost actor on the level of -mp_level
 void mp_persist_loaded(CALifeSimulator* sim);
 int mp_persist_attach(u32 pid, const char* key, u16& eid, Fvector& pos, float& health); // 0 no avatar, 1 attached, 2 ask again next tick
 void mp_persist_created(u32 pid, const char* key, u16 eid);

@@ -9,6 +9,7 @@
 #include "stdafx.h"
 #include "level_changer.h"
 #include "mp_player.h"
+#include "../xrCore/mp_systime.h"
 #include "hit.h"
 #include "actor.h"
 #include "xrserver_objects_alife.h"
@@ -125,7 +126,7 @@ void CLevelChanger::feel_touch_new(CObject* tpObject)
 	VERIFY(l_tpActor);
 	if (!l_tpActor->g_Alive())
 		return;
-	if (mp_is_avatar(l_tpActor->ID())) return; // mp: one level per worker; a remote avatar must not change it (phase 5)
+	if (MP_WORKER() || mp_is_avatar(l_tpActor->ID())) return; // mp: one level per worker; neither a remote avatar nor the ghost, which stands where a changer leads to, may change it (phase 5)
 
 	if (m_bSilentMode)
 	{
@@ -193,7 +194,7 @@ void CLevelChanger::update_actor_invitation()
 		CActor* l_tpActor = smart_cast<CActor*>(*it);
 		VERIFY(l_tpActor);
 
-		if (!l_tpActor->g_Alive() || mp_is_avatar(l_tpActor->ID()))
+		if (!l_tpActor->g_Alive() || MP_WORKER() || mp_is_avatar(l_tpActor->ID()))
 			continue;
 
 		if (m_entrance_time + 5.0f < Device.fTimeGlobal)

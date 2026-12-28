@@ -22,6 +22,7 @@
 #include "string_table.h"
 #include "../xrEngine/igame_persistent.h"
 #include "autosave_manager.h"
+#include "mp_persist.h"
 //Alundaio
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
 #include "pch_script.h"
@@ -145,6 +146,7 @@ void CALifeStorageManager::load(void* buffer, const u32& buffer_size, LPCSTR fil
 	graph().on_load();
 	objects().load(source);
 	spawns().remap_legacy(objects().objects());
+	mp_persist_place(objects()); // mp: a level opened from the save of another one
 
 	VERIFY(can_register_objects());
 	can_register_objects(false);
