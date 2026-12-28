@@ -779,6 +779,10 @@ void CLevel::ProcessGameEvents()
 		}
 	}
 
+	// mp test switch: a headless client never ends the loading screen, which turns the block below on for players
+	static const bool boot = MP_MIRROR() && strstr(Core.Params, "-mp_boot_complete");
+	if (boot && g_actor) g_bootComplete = TRUE;
+
 	// Game events
 	{
 		static xr_set<u16> held; // mp: ids whose spawn waits in this call until the object that had the id before is gone
@@ -799,6 +803,14 @@ void CLevel::ProcessGameEvents()
 			auto waits = [&](u16 id) { return s_mp_postponed.count(id) || held.count(id); };
 			if (ID == M_EVENT && waits(dest)) { wait(); continue; }
 			if (ID == M_EVENT && ((type >= GEG_PLAYER_ITEM2SLOT && type <= GEG_PLAYER_ITEM2RUCK) || type == GE_DESTROY_REJECT || type == GE_MP_ITEM) && P.r_elapsed() >= 2 && waits(*(u16*)(P.B.data + P.r_tell()))) { wait(); continue; } // mp: so does what is done with an item
+			if (ID == M_SPAWN && MP_MIRROR()) // mp: destroyed and spawned again (dropped, picked up): after a slow frame both arrive at once. Not part of the block below, which is off while loading and an option of the player
+			{
+				u16 parent_id;
+				shared_str section;
+				const u16 obj_id = GetSpawnInfo(P, parent_id, section);
+				CObject* was = Objects.net_Find(obj_id);
+				if (waits(obj_id) || held.count(parent_id) || (was && was->getDestroy())) { held.insert(obj_id); wait(); continue; }
+			}
 
 //AVO: spawn antifreeze implementation, originally by alpet, reritten by demonized
 #ifdef SPAWN_ANTIFREEZE
@@ -821,9 +833,6 @@ void CLevel::ProcessGameEvents()
 					u16 parent_id;
 					shared_str section;
 					u16 obj_id = GetSpawnInfo(P, parent_id, section);
-					if (s_mp_postponed.count(obj_id)) { wait(); continue; }
-					CObject* was = MP_MIRROR() ? Objects.net_Find(obj_id) : nullptr;
-					if ((was && was->getDestroy()) || held.count(parent_id)) { held.insert(obj_id); wait(); continue; }
 
 					static auto isValidToPrefetch = [](u16 parent_id, shared_str& section, u16 obj_id, NET_Packet& P) {
 						if (pSettings->line_exist("spawn_antifreeze_ignore", section))
