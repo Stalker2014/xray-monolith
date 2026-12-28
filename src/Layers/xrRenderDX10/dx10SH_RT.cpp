@@ -38,6 +38,7 @@ void CRT::create(LPCSTR Name, u32 w, u32 h, D3DFORMAT f, u32 SampleCount)
 
 	R_ASSERT(HW.pDevice && Name && Name[0] && w && h);
 	_order = CPU::GetCLK(); //Device.GetTimerGlobal()->GetElapsed_clk();
+	if (g_mp_norender) w = _min(w, 16u), h = _min(h, 16u); // mp: never drawn to
 
 	//HRESULT		_hr;
 

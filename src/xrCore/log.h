@@ -25,6 +25,13 @@ void XRCORE_API mp_attach_console(const char* title); // headless worker termina
 // mp: a headless process (server, test client) never touches the user's mouse, window focus or screen: no cursor clip / hide / warp, no window brought to the
 // front, no error dialog (the log has the error). All engine code goes through these.
 extern XRCORE_API bool g_mp_headless;
+// mp: -headless -mp_norender = a level worker that never draws. WARP keeps every D3D resource in system RAM, so the renderer creates none of any size then. Never true in a client.
+#include "mp_build.h"
+#if MP_CLIENT_BUILD
+static const bool g_mp_norender = false;
+#else
+extern XRCORE_API bool g_mp_norender;
+#endif
 #ifdef _WINUSER_
 inline BOOL mp_ClipCursor(const RECT* r) { return g_mp_headless ? TRUE : ::ClipCursor(r); }
 inline int mp_ShowCursor(BOOL b) { return g_mp_headless ? 0 : ::ShowCursor(b); }

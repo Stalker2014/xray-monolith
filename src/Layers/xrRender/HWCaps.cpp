@@ -14,6 +14,7 @@ namespace
 #ifndef _EDITOR
 	u32 GetNVGpuNum()
 	{
+		if (g_mp_norender) return 0; // mp: a level worker loads no video driver
 		NvLogicalGpuHandle logicalGPUs[NVAPI_MAX_LOGICAL_GPUS];
 		NvU32 logicalGPUCount;
 		NvPhysicalGpuHandle physicalGPUs[NVAPI_MAX_PHYSICAL_GPUS];

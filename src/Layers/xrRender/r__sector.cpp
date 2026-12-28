@@ -277,7 +277,7 @@ void CSector::load(IReader& fs)
 		count--;
 	}
 
-	if (g_dedicated_server) m_root = 0;
+	if (g_dedicated_server || g_mp_norender) m_root = 0;
 	else
 	{
 		// Assign visual

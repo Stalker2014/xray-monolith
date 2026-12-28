@@ -33,6 +33,7 @@ void CRender::level_Load(IReader* fs)
 	// Shaders
 	//	g_pGamePersistent->LoadTitle		("st_loading_shaders");
 	g_pGamePersistent->LoadTitle();
+	if (!g_mp_norender) // mp: a level worker needs no materials, geometry, grass, fog volumes or occlusion map; sectors and lights stay
 	{
 		chunk = fs->open_chunk(fsL_SHADERS);
 		R_ASSERT2(chunk, "Level doesn't builded correctly.");
@@ -57,7 +58,7 @@ void CRender::level_Load(IReader* fs)
 	Wallmarks = xr_new<CWallmarksEngine>();
 	Details = xr_new<CDetailManager>();
 
-	if (!g_dedicated_server)
+	if (!g_dedicated_server && !g_mp_norender)
 	{
 		// VB,IB,SWI
 		//		g_pGamePersistent->LoadTitle("st_loading_geometry");
@@ -97,10 +98,10 @@ void CRender::level_Load(IReader* fs)
 	LoadSectors(fs);
 
 	// 3D Fluid
-	Load3DFluid();
+	if (!g_mp_norender) Load3DFluid();
 
 	// HOM
-	HOM.Load();
+	if (!g_mp_norender) HOM.Load();
 
 	// Lights
 	// pApp->LoadTitle			("Loading lights...");

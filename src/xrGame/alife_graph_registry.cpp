@@ -9,6 +9,8 @@
 #include "stdafx.h"
 #include "alife_graph_registry.h"
 #include "../xrEngine/x_ray.h"
+#include "alife_simulator.h"
+#include "alife_spawn_registry.h"
 
 using namespace ALife;
 
@@ -93,6 +95,9 @@ void CALifeGraphRegistry::setup_current_level()
 	int id = pApp->Level_ID(*(*I).second.name(), "1.0", true);
 	VERIFY3(id >= 0, "Level is corrupted or doesn't exist", *(*I).second.name());
 	ai().load(*(*I).second.name());
+#if MP_SERVER_BUILD
+	const_cast<CALifeSpawnRegistry&>(ai().alife().spawns()).release_file(); // mp
+#endif
 }
 
 void CALifeGraphRegistry::attach(CSE_Abstract& object, CSE_ALifeInventoryItem* item,

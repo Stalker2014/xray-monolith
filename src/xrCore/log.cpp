@@ -88,6 +88,9 @@ std::string timeInHMSMMM()
 // [mp] status) to a real console window, like a dedicated-server terminal.
 #include "mp_systime.h"
 XRCORE_API bool g_mp_headless = false;
+#if !MP_CLIENT_BUILD
+XRCORE_API bool g_mp_norender = false;
+#endif
 XRCORE_API int g_mp_role = MP_ROLE_NONE;
 XRCORE_API u32 g_mp_interp_delay = 200;
 XRCORE_API u32 g_mp_extrap_cap = 250;
@@ -97,6 +100,9 @@ static HANDLE s_mpCon = nullptr;
 void mp_attach_console(const char* title)
 {
 	g_mp_headless = true;
+#if !MP_CLIENT_BUILD
+	g_mp_norender = strstr(GetCommandLine(), "-mp_norender") != nullptr;
+#endif
 	// no window by default: any console takes the user's focus when it opens (Windows Terminal does it even when asked not to). The log file has everything
 	if (s_mpCon || !strstr(GetCommandLine(), "-mp_console") || !AllocConsole()) return;
 	SetConsoleTitleA(title);

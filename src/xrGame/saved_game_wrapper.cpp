@@ -178,7 +178,7 @@ CSavedGameWrapper::CSavedGameWrapper(LPCSTR saved_game_name)
 
 		IReader* spawn = NULL;
 		bool b_destroy_spawn = true;
-		if (ai().get_alife() && ai().alife().spawns().get_spawn_name() == spawn_file_name)
+		if (ai().get_alife() && ai().alife().spawns().get_spawn_file() && ai().alife().spawns().get_spawn_name() == spawn_file_name)
 		{
 			spawn = ai().alife().spawns().get_spawn_file();
 			b_destroy_spawn = false;
