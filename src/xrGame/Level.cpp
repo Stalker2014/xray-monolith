@@ -83,6 +83,15 @@ BOOL spawn_antifreeze_debug = FALSE;
 // mp (client): ids whose spawn waits for its model. Events for them wait too, in order: they used to be dropped as "unknown dest", e.g. the end of
 // the draw of a rifle that had been sent in the middle of it (it then stayed in "showing", never animated, hands down).
 static xr_set<u16> s_mp_postponed;
+void mp_drop_events() // what the server we leave has sent and we have not played
+{
+	CLevel& L = Level();
+	xrSRWLockGuard g(L.prefetch_lock);
+	L.game_events->queue.clear();
+	L.spawn_events->queue.clear();
+	L.prefetch_events->clear();
+	s_mp_postponed.clear();
+}
 static HANDLE prefetch_thread_signal;
 // set by the prefetch thread when it has left, so the level can wait for it before freeing what it uses
 static HANDLE prefetch_thread_done = nullptr;
@@ -276,6 +285,8 @@ CLevel::CLevel() :
     pObjects4CrPr.clear();
     pActors4CrPr.clear();
     s_mp_postponed.clear();
+    extern void mp_client_reset(); // console_commands.cpp
+    mp_client_reset();
     g_player_hud = xr_new<player_hud>();
     g_player_hud->load_default();
 

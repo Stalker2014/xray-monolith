@@ -6,6 +6,12 @@
 #include "alife_object_registry.h"
 #include "ai_space.h"
 #include "ai_debug.h"
+#include "script_engine.h"
+#include "MainMenu.h"
+#include "object_factory.h"
+#ifdef DEBUG
+#	include "moving_objects.h"
+#endif // DEBUG
 
 // --- data ---
 LPCSTR alife_section = "alife";         // config section of the A-Life settings (autosave, saved games read it on the client too)
@@ -15,6 +21,25 @@ int g_dwEventDelay = 0;                 // NET_Event timestamp offset (NET_Queue
 int g_sv_adm_menu_ping_limit = 25;      // admin players menu (UIMPPlayersAdm.cpp); cvar in console_commands_mp.cpp
 
 // --- functions (null-safe: on a mirror ai().get_alife() is null) ---
+extern void destroy_lua_wpn_params();
+
+// Every level load starts with a new Lua state. Single-player and the worker: CALifeSimulator's constructor; a client: CLevel::net_start2, the same moment.
+void restart_all()
+{
+	PROF_EVENT("restart_all", PROF_CAT(Scene));
+	if (Core.ParamsData.test(ECoreParams::keep_lua))
+		return;
+
+	destroy_lua_wpn_params();
+	MainMenu()->DestroyInternal(true);
+	xr_delete(g_object_factory);
+	ai().script_engine().init();
+
+#ifdef DEBUG
+	ai().moving_objects().clear	();
+#endif // DEBUG
+}
+
 namespace detail
 {
 	bool object_exists_in_alife_registry(u32 id)

@@ -25,23 +25,7 @@
 
 extern LPCSTR alife_section; // moved to mp_shared.cpp (defined for every flavour)
 
-extern void destroy_lua_wpn_params();
-
-void restart_all()
-{
-	PROF_EVENT("restart_all", PROF_CAT(Scene));
-	if (Core.ParamsData.test(ECoreParams::keep_lua))
-		return;
-
-	destroy_lua_wpn_params();
-	MainMenu()->DestroyInternal(true);
-	xr_delete(g_object_factory);
-	ai().script_engine().init();
-
-#ifdef DEBUG
-	ai().moving_objects().clear	();
-#endif // DEBUG
-}
+extern void restart_all(); // moved to mp_shared.cpp: a client does the same, without a simulator
 
 CALifeSimulator::CALifeSimulator(xrServer* server, shared_str* command_line) :
 	CALifeUpdateManager(server, alife_section),

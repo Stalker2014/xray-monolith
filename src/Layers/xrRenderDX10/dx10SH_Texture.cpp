@@ -533,7 +533,7 @@ void CTexture::Load()
 		return;
 	}
 	desc_cache = 0;
-	if (pSurface)
+	if (pSurface || !seqDATA.empty()) // mp: a .seq texture has no pSurface until it is drawn; DeferredUpload (every level load) appended all its frames again, ~100 MB each time
 	{
 		flags.bLoaded = true;
 		flags.bLoading = false;

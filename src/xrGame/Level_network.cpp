@@ -158,6 +158,17 @@ void CLevel::net_Stop()
 	else if (IsDemoSave() && !IsDemoInfoSaved())
 		SaveDemoInfo();
 
+	if (MP_MIRROR()) // mp: leave the server first. It would go on sending objects while we remove them, and nothing of ours may reach it for an actor that is going
+	{
+		IPureClient::Disconnect();
+		net_Disconnected = TRUE; // Send is a no-op from here on
+		StartProcessQueue();
+		while (net_msg_Retreive()) net_msg_Release();
+		EndProcessQueue();
+		extern void mp_drop_events(); // Level.cpp
+		mp_drop_events();
+	}
+
 	remove_objects();
 
 	//WARNING ! remove_objects() uses this flag, so position of this line must e here ..
@@ -625,7 +636,6 @@ void CLevel::ClearAllObjects()
 	while (ParentFound)
 	{
 		ParentFound = false;
-        xrSRWLockGuard g(prefetch_lock);
 		for (u32 i = 0; i < CLObjNum; i++)
 		{
 			CObject* pObj = Level().Objects.o_get_by_iterator(i);
@@ -638,7 +648,10 @@ void CLevel::ClearAllObjects()
 			GEN.w_u16(GE_OWNERSHIP_REJECT);
 			GEN.w_u16(pObj->H_Parent()->ID());
 			GEN.w_u16(u16(pObj->ID()));
-			game_events->insert(GEN);
+			{
+				xrSRWLockGuard g(prefetch_lock); // mp: not around ProcessGameEvents, which takes it too
+				game_events->insert(GEN);
+			}
 			if (g_bDebugEvents) ProcessGameEvents();
 			//-------------------------------------------------------------
 			ParentFound = true;
@@ -652,7 +665,6 @@ void CLevel::ClearAllObjects()
 
 	CLObjNum = Level().Objects.o_count();
 
-    xrSRWLockGuard g(prefetch_lock);
 	for (u32 i = 0; i < CLObjNum; i++)
 	{
 		CObject* pObj = Level().Objects.o_get_by_iterator(i);
@@ -675,7 +687,10 @@ void CLevel::ClearAllObjects()
 		GEN.w_u32(Level().timeServer());
 		GEN.w_u16(GE_DESTROY);
 		GEN.w_u16(u16(pObj->ID()));
-		game_events->insert(GEN);
+		{
+			xrSRWLockGuard g(prefetch_lock);
+			game_events->insert(GEN);
+		}
 		if (g_bDebugEvents) ProcessGameEvents();
 		//-------------------------------------------------------------
 		ParentFound = true;
