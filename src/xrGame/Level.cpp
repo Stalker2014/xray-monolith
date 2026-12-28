@@ -2067,7 +2067,7 @@ void CLevel::ForgetTaskManager(u16 owner)
 
 void CLevel::GameTaskManagersUpdate()
 {
-	for (auto& kv : m_owner_task_mgrs) kv.second->UpdateTasks();
+	for (auto& kv : m_owner_task_mgrs) if (mp_actor_of(kv.first)) kv.second->UpdateTasks(); // not before the avatar is online: the scripts of its tasks come with it, and a task they do not know counts as completed
 }
 
 void CLevel::GameTaskManagersReset()

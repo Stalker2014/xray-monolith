@@ -9,6 +9,7 @@
 #include "ai_space.h"
 #include "alife_simulator.h"
 #include "alife_registry_container.h"
+#include "alife_object_registry.h"
 #include "script_engine.h"
 
 template <class R>
@@ -47,6 +48,15 @@ void mp_player_drop(u16 id)
 	for (auto& kv : rel.objects()) const_cast<RELATION_DATA&>(kv.second).personal.erase(id);
 	Locations& l = Level().MapManager().Locations();
 	for (size_t i = l.size(); i-- > 0;) if (l[i].owner == id) { l[i].destroy(); l.erase(l.begin() + i); }
+}
+
+void mp_player_release(u16 id)
+{
+	CALifeSimulator* sim = const_cast<CALifeSimulator*>(ai().get_alife());
+	Level().ForgetTaskManager(id);
+	sim->m_parked.erase(id);
+	sim->release(ai().alife().objects().object(id), true);
+	mp_player_drop(id);
 }
 
 void mp_player_migrate(u16 old_id, u16 new_id)
