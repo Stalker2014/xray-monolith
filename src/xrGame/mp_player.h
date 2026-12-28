@@ -14,6 +14,7 @@ bool mp_is_avatar(u16 id);
 u16 mp_player_of(u16 id);       // avatar that owns entity `id` (itself, or the root of its parent chain), else MP_NO_PLAYER
 CActor* mp_actor_of(u16 owner); // online CActor of an owner id; the ghost (Actor()) for 0 / MP_NO_PLAYER; null if not online
 CActor* mp_ctx_actor();         // mp_actor_of(mp_ctx_player())
+void mp_player_drop(u16 id); // server only (mp_player_sv.cpp): forget what the registries hold of an avatar that is gone for good
 void mp_player_migrate(u16 old_id, u16 new_id); // server only (mp_player_sv.cpp): re-key engine state of a respawned avatar
 bool mp_story_campaign();
 class CObject;

@@ -25,6 +25,30 @@ static void mp_move_entry(u16 from, u16 to, const char* what)
 	(void)what;
 }
 
+template <class R>
+static void mp_drop_entry(u16 id)
+{
+	R& reg = ai().alife().registry((R*)nullptr);
+	typename R::_data* d = reg.object(id, true);
+	if (!d) return;
+	delete_data(*d);
+	reg.remove(id);
+}
+
+// ids are used again: without this a new avatar could inherit infos, tasks and enemies of the one that had its id
+void mp_player_drop(u16 id)
+{
+	mp_drop_entry<CInfoPortionRegistry>(id);
+	mp_drop_entry<CGameNewsRegistry>(id);
+	mp_drop_entry<CActorStatisticRegistry>(id);
+	mp_drop_entry<CGameTaskRegistry>(id);
+	mp_drop_entry<CRelationRegistry>(id);
+	CRelationRegistry& rel = ai().alife().registry((CRelationRegistry*)nullptr);
+	for (auto& kv : rel.objects()) const_cast<RELATION_DATA&>(kv.second).personal.erase(id);
+	Locations& l = Level().MapManager().Locations();
+	for (size_t i = l.size(); i-- > 0;) if (l[i].owner == id) { l[i].destroy(); l.erase(l.begin() + i); }
+}
+
 void mp_player_migrate(u16 old_id, u16 new_id)
 {
 	if (old_id == new_id || !ai().get_alife()) return;
