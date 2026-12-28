@@ -25,10 +25,8 @@ public:
 protected:
 	OBJECT_REGISTRY m_objects;
 
-private:
-	void save(IWriter& memory_stream, CSE_ALifeDynamicObject* object, u32& object_count);
-
 public:
+	void save(IWriter& memory_stream, CSE_ALifeDynamicObject* object, u32& object_count); // mp: an object with everything in it (mp_transfer_sv.cpp)
 	static CSE_ALifeDynamicObject* get_object(IReader& file_stream);
 
 public:

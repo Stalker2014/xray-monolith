@@ -608,6 +608,15 @@ public:
 	CCC_MpSave(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = true; }
 	virtual void Execute(LPCSTR) { mp_persist_request(); }
 };
+void mp_persist_export(const char* args);
+void mp_persist_import(const char* args);
+class CCC_MpTransfer : public IConsole_Command
+{
+	bool m_in;
+public:
+	CCC_MpTransfer(LPCSTR N, bool in) : IConsole_Command(N), m_in(in) {}
+	virtual void Execute(LPCSTR args) { if (m_in) mp_persist_import(args); else mp_persist_export(args); }
+};
 class CCC_MpValStats : public IConsole_Command
 {
 public:
@@ -3480,6 +3489,8 @@ void CCC_RegisterCommands()
 	CMD2(CCC_MpEntityOp, "mp_release", 1);
 	{ extern int g_mp_persist_interval, g_mp_persist_budget; CMD4(CCC_Integer, "mp_persist_interval", &g_mp_persist_interval, 5, 3600); CMD4(CCC_Integer, "mp_persist_budget", &g_mp_persist_budget, 10, 10000); }
 	CMD1(CCC_MpSave, "mp_save");
+	CMD2(CCC_MpTransfer, "mp_export", false);
+	CMD2(CCC_MpTransfer, "mp_import", true);
 	CMD2(CCC_MpPlayer, "mp_player_add", 0);
 	CMD2(CCC_MpPlayer, "mp_player_move", 1);
 	CMD2(CCC_MpPlayer, "mp_player_remove", 2);

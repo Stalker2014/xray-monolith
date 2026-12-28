@@ -13,6 +13,8 @@ void mp_persist_rekey(u16 old_id, u16 new_id);
 bool mp_persist_detach(u32 pid);                    // true: the avatar is kept
 void mp_persist_request();                          // console mp_save
 void mp_persist_frame();
+void mp_persist_export(const char* args);           // console mp_export <key> <file> [remove]: the character of a player who is away, into a file
+void mp_persist_import(const char* args);           // console mp_import <key> <file>: from the file into this world, at the ghost actor's place
 bool mp_persist_saving();                          // a requested snapshot is not in the file yet
 u32 mp_persist_commits();                          // since the start; does not grow with a snapshot that failed
 

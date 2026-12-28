@@ -15,7 +15,11 @@ u16 mp_player_of(u16 id);       // avatar that owns entity `id` (itself, or the 
 CActor* mp_actor_of(u16 owner); // online CActor of an owner id; the ghost (Actor()) for 0 / MP_NO_PLAYER; null if not online
 CActor* mp_ctx_actor();         // mp_actor_of(mp_ctx_player())
 void mp_player_drop(u16 id); // server only (mp_player_sv.cpp): forget what the registries hold of an avatar that is gone for good
+void mp_player_release(u16 id); // server only (mp_player_sv.cpp): an offline avatar leaves this world with its items and all state
 void mp_player_migrate(u16 old_id, u16 new_id); // server only (mp_player_sv.cpp): re-key engine state of a respawned avatar
+// a character as a blob, between level workers (mp_transfer_sv.cpp, server only)
+bool mp_player_export(u16 id, xr_vector<u8>& blob);
+u16 mp_player_import(const void* blob, u32 size, u16 graph, u32 node, const Fvector& pos, const Fvector& angle, xr_string& error); // 0xffff: refused
 bool mp_story_campaign();
 class CObject;
 CActor* mp_actor_near(const CObject* o); // online avatar actor nearest to `o` (monster abilities, box callbacks); the ghost when no avatar is online

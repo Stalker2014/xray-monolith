@@ -510,8 +510,7 @@ void mp_persist_loaded(CALifeSimulator* sim)
 		{
 			const u16 id = o->ID;
 			const u32 items = u32(o->children.size());
-			sim->release(o, true);
-			mp_player_drop(id);
+			mp_player_release(id);
 			Msg("[mp] persist: avatar %u and its %u items left out", id, items);
 		}
 	}
@@ -581,6 +580,51 @@ bool mp_persist_detach(u32 pid)
 }
 
 void mp_persist_request() { if (s_on) s_request = true; else Msg("! [mp] persist: off (start the server with -mp_persist <file>)"); }
+
+// The two halves of a move by hand (tools\mp-transfer-test.ps1); the handoff (phase5-design.md D5-4) does the same inside the snapshot transactions
+void mp_persist_export(const char* args)
+{
+	string256 key = "", how = ""; string_path file = "";
+	if (!s_on || sscanf(args, "%255s %259s %255s", key, file, how) < 2) { Msg("! [mp] transfer: mp_export <key> <file> [remove], with a saved world"); return; }
+	auto it = s_players.find(key);
+	if (it == s_players.end()) { Msg("! [mp] transfer: export refused: no player %.8s here", key); return; }
+	const u16 eid = it->second.eid;
+	if (it->second.pid || Level().Objects.net_Find(eid) || std::find(s_leaving.begin(), s_leaving.end(), eid) != s_leaving.end()) { Msg("! [mp] transfer: export refused: player %.8s is still here", key); return; }
+	xr_vector<u8> blob;
+	FILE* f = nullptr;
+	bool ok = mp_player_export(eid, blob) && !fopen_s(&f, file, "wb");
+	if (ok) { ok = fwrite(blob.data(), 1, blob.size(), f) == blob.size(); ok = !fclose(f) && ok; }
+	if (!ok) { Msg("! [mp] transfer: export of %.8s to %s failed", key, file); return; }
+	if (!xr_strcmp(how, "remove"))
+	{
+		s_players.erase(it);
+		mp_player_release(eid);
+		s_request = true;
+	}
+	Msg("[mp] transfer: player %.8s written to %s%s", key, file, how[0] ? ", and removed here" : "");
+}
+
+void mp_persist_import(const char* args)
+{
+	string256 key = ""; string_path file = "";
+	if (!s_on || sscanf(args, "%255s %259s", key, file) < 2) { Msg("! [mp] transfer: mp_import <key> <file>, with a saved world"); return; }
+	if (s_players.count(key)) { Msg("! [mp] transfer: import refused: player %.8s has a character here", key); return; }
+	xr_vector<u8> blob;
+	FILE* f = nullptr;
+	if (!fopen_s(&f, file, "rb"))
+	{
+		fseek(f, 0, SEEK_END); blob.resize(ftell(f)); rewind(f);
+		if (fread(blob.data(), 1, blob.size(), f) != blob.size()) blob.clear();
+		fclose(f);
+	}
+	const CSE_ALifeCreatureActor* at = ai().alife().graph().actor(); // where a level changer leads to (mp_persist_place), or the start of the world
+	xr_string error;
+	const u16 eid = mp_player_import(blob.data(), u32(blob.size()), at->m_tGraphID, at->m_tNodeID, at->o_Position, at->o_Angle, error);
+	if (eid == 0xffff) { Msg("! [mp] transfer: import of %.8s refused: %s", key, error.c_str()); return; }
+	s_players[key] = {eid, 0};
+	s_request = true;
+	Msg("[mp] transfer: player %.8s is here now, entity %u", key, eid);
+}
 
 bool mp_persist_saving() { return s_on && (s_request || busy()); }
 u32 mp_persist_commits() { std::lock_guard<std::mutex> l(s_m); return s_commits; }
