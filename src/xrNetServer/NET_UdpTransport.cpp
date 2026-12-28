@@ -58,7 +58,8 @@ static bool Param(const char* name, char* out, size_t cap)
 			p += n;
 			while (*p == ' ') ++p;
 			size_t i = 0;
-			while (*p && *p != ' ' && i + 1 < cap) out[i++] = *p++;
+			const char end = *p == '"' ? *p++ : ' '; // "a path with spaces"
+			while (*p && *p != end && i + 1 < cap) out[i++] = *p++;
 			out[i] = 0;
 			return true;
 		}
@@ -78,6 +79,15 @@ bool NetUdp_ListenRequested()
 	char v[16];
 	return Param("-mp_listen", v, sizeof(v));
 }
+
+// -mp_relay: this worker is behind the orchestrator (server\mp_orchestrator.cpp). Every client seems to come from 127.0.0.1, so nothing here may go by address
+bool NetUdp_Relay()
+{
+	static const bool on = strstr(Core.Params, "-mp_relay") != nullptr;
+	return on;
+}
+void (*g_net_udp_relay_event)(const char* what, const char* key, u32 arg) = nullptr;
+static const u64 kExpectUs = 60000000;
 
 static std::string ExeDir()
 {
@@ -219,6 +229,7 @@ public:
 	u64 nextAllowCheck = 0;
 	bool open = false;
 	bool enroll = false;
+	std::map<mpnet::PublicKey, u64> expected; // -mp_relay: keys the orchestrator announced -> until; one connection each. Guarded by m
 	// test hooks (-mp_net_test_kick <s> | -mp_net_test_ban <s>): kick (or ban, then kick) the first client <s> s after it connects
 	int testMode = 0;
 	u32 testSec = 0;
@@ -244,7 +255,15 @@ public:
 		cfg.maxClients = maxClients;
 		cfg.allowlistEnabled = !open;
 		cfg.openEnroll = enroll;
-		sock = mpnet::createUdpSocket(0, u16(port));
+		const bool relay = NetUdp_Relay(); // who may play, bans and the limits per address are the orchestrator's
+		if (relay)
+		{
+			open = true; enroll = false;
+			cfg.allowlistEnabled = cfg.openEnroll = false;
+			cfg.maxPendingPerIp = cfg.maxPending;
+			cfg.handshakesPerIpPerSec = 1000;
+		}
+		sock = mpnet::createUdpSocket(relay ? 0x7F000001 : 0, u16(port));
 		if (!sock)
 		{
 			Msg("! %s cannot bind udp port %u", kTag, port);
@@ -253,8 +272,10 @@ public:
 		srv.reset(new mpnet::Server(cfg, sock.get()));
 		srv->onConnect = [this](mpnet::ClientId id, const mpnet::PublicKey& k) {
 			UdpEvent e; e.t = UdpEvent::Conn; e.id = id; e.key = k; evs.push_back(std::move(e));
+			if (NetUdp_Relay()) { expected.erase(k); Report("join", k); }
 		};
 		srv->onDisconnect = [this](mpnet::ClientId id, const mpnet::PublicKey& k, mpnet::Reason r) {
+			if (NetUdp_Relay() && r != mpnet::Reason::Replaced) Report("left", k);
 			UdpEvent e; e.t = UdpEvent::Disc; e.id = id; e.key = k; e.reason = r; evs.push_back(std::move(e));
 		};
 		srv->onMessage = [this](mpnet::ClientId id, uint8_t, const uint8_t* d, size_t n) {
@@ -269,8 +290,15 @@ public:
 			    allowFile->path().c_str());
 			if (!allowFile->enroll(k, "enrolled " + a.toString())) Msg("! %s cannot append to %s", kTag, allowFile->path().c_str());
 		};
-		for (IBannedClient* b : S->BannedAddresses) bans[FromIp(b->HAddr)] = b->BanTime;
+		if (relay) srv->admit = [this](const mpnet::PublicKey& k, const mpnet::Address&, uint32_t, uint32_t) {
+			mpnet::AdmitResult r;
+			auto it = expected.find(k);
+			if (it == expected.end() || it->second < NowUs()) { r.decision = mpnet::Admit::Deny; r.reason = mpnet::Reason::NotAllowed; }
+			return r;
+		};
+		if (!relay)
 		{
+			for (IBannedClient* b : S->BannedAddresses) bans[FromIp(b->HAddr)] = b->BanTime;
 			mpnet::BanFile::Data d = banFile->load();
 			for (auto& k : d.keys) srv->banKey(k);
 			for (auto& i : d.ips) bans[i.ip] = i.until ? time_t(i.until) : time_t(0x7FFFFFFF);
@@ -278,7 +306,7 @@ public:
 		}
 		ReloadAllowlist(true);
 		Msg("* %s listening on udp port %u, server key %s, %s%s (max %u clients)", kTag, port, cfg.identity.pub.hex().c_str(),
-		    open ? "allowlist OFF (-mp_open)" : ("allowlist " + allowFile->path()).c_str(), enroll ? ", OPEN ENROLL (dev only)" : "", maxClients);
+		    relay ? "only for the relay (-mp_relay)" : open ? "allowlist OFF (-mp_open)" : ("allowlist " + allowFile->path()).c_str(), enroll ? ", OPEN ENROLL (dev only)" : "", maxClients);
 		{
 			std::lock_guard<std::mutex> g(g_sinfo_m);
 			if (g_sinfo_srv_set) srv->setSessionInfo(g_sinfo_srv);
@@ -326,6 +354,8 @@ public:
 			Msg("* %s allowlist loaded: %u keys (+%u -%u)%s", kTag, u32(allowFile->size()), u32(d.added.size()), u32(d.removed.size()),
 			    allowFile->badLines() ? " (bad lines ignored)" : "");
 	}
+
+	void Report(const char* what, const mpnet::PublicKey& k, u32 arg = 0) { if (g_net_udp_relay_event) g_net_udp_relay_event(what, k.hex().c_str(), arg); }
 
 	void Run()
 	{
@@ -564,6 +594,9 @@ public:
 	mpnet::Address addr;
 	std::function<void(const u8*, u32)> onEcho; // test hook, called from the pump thread
 	std::string hostPort;                       // key of the known_servers entry
+	std::string level;                          // a server with several levels first says which one is ours; then we connect again with its name
+	int round = 0;
+	std::atomic<bool> connecting{true};
 
 	explicit UdpClientTransport(IPureClient* c) : C(c) {}
 	~UdpClientTransport() { Stop(); }
@@ -579,6 +612,35 @@ public:
 			ip = *(unsigned long*)h->h_addr_list[0];
 		}
 		a.ip = ntohl(ip);
+		return true;
+	}
+
+	// Not the end of connecting: the lobby named a level, or that level's server did not take us (it was just restarted) and we ask the lobby again
+	bool Again(mpnet::Reason r) const { return connecting && round < 5 && (r == mpnet::Reason::Redirected || !level.empty() && (r == mpnet::Reason::NotAllowed || r == mpnet::Reason::HandshakeTimeout)); }
+
+	bool Open(const mpnet::Identity& id, const mpnet::PublicKey* pin)
+	{
+		sock = mpnet::createUdpSocket(0, 0);
+		if (!sock) return false;
+		cl.reset(new mpnet::Client(sock.get()));
+		cl->onMessage = [this](uint8_t, const uint8_t* d, size_t n) {
+			UdpEvent e; e.t = UdpEvent::Msg; e.data.assign(d, d + n); evs.push_back(std::move(e));
+		};
+		cl->onDisconnected = [this](mpnet::Reason r) {
+			if (Again(r)) return;
+			UdpEvent e; e.t = UdpEvent::Disc; e.reason = r; evs.push_back(std::move(e));
+		};
+		cl->onQueued = [](uint32_t pos) { Msg("* %s waiting for the server, position %u", kTag, pos); };
+		cl->onSessionInfo = [](const mpnet::SessionInfo& si) { // pump thread, m held
+			Msg("* %s session info: level '%s' version '%s'", kTag, si.level.c_str(), si.version.c_str());
+			std::lock_guard<std::mutex> g(g_sinfo_m);
+			g_sinfo_cli = si;
+			g_sinfo_cli_set = true;
+		};
+		cl->connect(addr, id, pin, NowUs(), level);
+		FastTimers();
+		stop = false;
+		th = std::thread([this] { Run(); });
 		return true;
 	}
 
@@ -613,35 +675,17 @@ public:
 			Msg("! %s no pin for %s and -mp_require_pin is set (add it to %s or pass -mp_pin)", kTag, hostPort.c_str(), known.path().c_str());
 			return false;
 		}
-		sock = mpnet::createUdpSocket(0, 0);
-		if (!sock || !Resolve(host, addr))
-		{
-			Msg("! %s cannot resolve/open socket for %s", kTag, host);
-			return false;
-		}
+		u64 t0 = NowUs();
 		addr.port = u16(port);
-		cl.reset(new mpnet::Client(sock.get()));
-		cl->onMessage = [this](uint8_t, const uint8_t* d, size_t n) {
-			UdpEvent e; e.t = UdpEvent::Msg; e.data.assign(d, d + n); evs.push_back(std::move(e));
-		};
-		cl->onDisconnected = [this](mpnet::Reason r) {
-			UdpEvent e; e.t = UdpEvent::Disc; e.reason = r; evs.push_back(std::move(e));
-		};
-		cl->onQueued = [](uint32_t pos) { Msg("* %s server queue position %u", kTag, pos); };
-		cl->onSessionInfo = [](const mpnet::SessionInfo& si) { // pump thread, m held
-			Msg("* %s session info: level '%s' version '%s'", kTag, si.level.c_str(), si.version.c_str());
-			std::lock_guard<std::mutex> g(g_sinfo_m);
-			g_sinfo_cli = si;
-			g_sinfo_cli_set = true;
-		};
 		{
 			std::lock_guard<std::mutex> g(g_sinfo_m);
 			g_sinfo_cli_set = false;
 		}
-		u64 t0 = NowUs();
-		cl->connect(addr, id, pinned ? &pin : nullptr, t0);
-		FastTimers();
-		th = std::thread([this] { Run(); });
+		if (!Resolve(host, addr) || !Open(id, pinned ? &pin : nullptr))
+		{
+			Msg("! %s cannot resolve/open socket for %s", kTag, host);
+			return false;
+		}
 		// DirectPlay Connect is synchronous; so is this (mpnet's own handshake timeout is 8 s)
 		for (;;)
 		{
@@ -651,6 +695,20 @@ public:
 				st = cl->state();
 			}
 			if (st == mpnet::Client::State::Connected) break;
+			if (st == mpnet::Client::State::Disconnected && Again(cl->disconnectReason())) // final: nobody changes the client's state any more
+			{
+				const mpnet::Reason r = cl->disconnectReason();
+				const mpnet::PublicKey key = cl->serverKey();
+				const std::string next = r == mpnet::Reason::Redirected ? cl->redirectLevel() : std::string();
+				if (next.empty()) Msg("! %s level '%s' did not take us (%s), asking again", kTag, level.c_str(), mpnet::reasonName(r));
+				else Msg("* %s our level is '%s', connecting to it", kTag, next.c_str());
+				Stop();
+				evs.clear();
+				level = next;
+				++round;
+				if (!Open(id, pinned ? &pin : r == mpnet::Reason::Redirected ? &key : nullptr)) return false; // the same server, also on first use
+				continue;
+			}
 			if (st == mpnet::Client::State::Disconnected)
 			{
 				std::lock_guard<std::mutex> g(m);
@@ -667,6 +725,7 @@ public:
 			}
 			Sleep(1);
 		}
+		connecting = false;
 		std::lock_guard<std::mutex> g(m);
 		const char* how = !pinned ? " (first use, remembered)" : fromFile ? " (pinned, known_servers)" : " (pinned)";
 		if (!pinned)
@@ -854,6 +913,47 @@ bool NetUdp_GetSessionInfo(std::string& level, std::string& version, u32 wait_ms
 		if (waited >= wait_ms) return false;
 		Sleep(5);
 	}
+}
+
+//------------------------------------------------------------------------------ behind the relay (called by xrGame\mp_orch_sv.cpp on its own thread)
+
+template <class F> static void WithServer(F f)
+{
+	std::lock_guard<std::mutex> g(g_sinfo_m);
+	if (!g_srv_transport) return;
+	std::lock_guard<std::mutex> g2(g_srv_transport->m);
+	if (g_srv_transport->srv) f(*g_srv_transport);
+}
+
+void NetUdp_RelayExpect(const char* hex)
+{
+	mpnet::PublicKey k;
+	if (!mpnet::PublicKey::fromHex(hex, k)) return;
+	WithServer([&](UdpServerTransport& t) {
+		const u64 now = NowUs();
+		for (auto it = t.expected.begin(); it != t.expected.end();) it = it->second < now ? t.expected.erase(it) : std::next(it);
+		t.expected[k] = now + kExpectUs;
+		t.Report("expected", k);
+	});
+}
+
+void NetUdp_RelayDrop(const char* hex)
+{
+	mpnet::PublicKey k;
+	if (mpnet::PublicKey::fromHex(hex, k)) WithServer([&](UdpServerTransport& t) { t.expected.erase(k); t.srv->revoke(k); });
+}
+
+void NetUdp_RelayPlayers()
+{
+	WithServer([](UdpServerTransport& t) { for (auto& k : t.srv->connectedKeys()) t.Report("join", k); });
+}
+
+void NetUdp_RelayBan(u32 id, u32 seconds)
+{
+	WithServer([&](UdpServerTransport& t) {
+		mpnet::PublicKey k;
+		if (t.srv->clientInfo(id - kUdpIdBase, &k, nullptr)) t.Report("ban", k, seconds);
+	});
 }
 
 //------------------------------------------------------------------------------ self test
