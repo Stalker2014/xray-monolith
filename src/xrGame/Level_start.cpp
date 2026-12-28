@@ -13,6 +13,7 @@
 #include "string_table.h"
 #include "UIGameCustom.h"
 #include "ui/UICDkey.h"
+#include "../xrCore/mp_systime.h"
 
 int g_cl_save_demo = 0;
 extern XRCORE_API bool g_allow_heap_min;
@@ -154,8 +155,11 @@ bool CLevel::net_start1()
 	return true;
 }
 
+extern void restart_all(); // mp_shared.cpp
+
 bool CLevel::net_start2()
 {
+	if (MP_MIRROR()) restart_all(); // mp: no simulator here to do it; the scripts would go on with the actor, windows and timers of the last server
 #if !MP_CLIENT_BUILD
 	if (net_start_result_total && m_caServerOptions.size())
 	{

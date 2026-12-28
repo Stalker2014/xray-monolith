@@ -634,8 +634,10 @@ public:
 		if (char* c = strchr(host, ':')) { *c = 0; port = atoi(c + 1); }
 		if (!host[0]) { Log("!usage: mp_connect <ip[:port]>"); return; }
 		g_mp_role = MP_ROLE_MIRROR; // also reachable at runtime without -mp_mirror, but start the exe with it
-		if (port) xr_sprintf(cmd, "start client(%s/name=mirror/port=%d)", host, port);
-		else xr_sprintf(cmd, "start client(%s/name=mirror)", host);
+		string64 name = "mirror"; // connected already (the start command leaves that server first, the same address or not): the player keeps the name
+		if (const char* n = g_pGameLevel && Level().m_caClientOptions.size() ? strstr(*Level().m_caClientOptions, "/name=") : nullptr) sscanf(n + 6, "%63[^/)]", name);
+		if (port) xr_sprintf(cmd, "start client(%s/name=%s/port=%d)", host, name, port);
+		else xr_sprintf(cmd, "start client(%s/name=%s)", host, name);
 		Msg("[mp] mirror connecting: %s", cmd);
 		Console->Execute(cmd);
 	}
@@ -887,6 +889,13 @@ bool mp_playing()
 struct mp_key_t { int dik; u32 ms, end, frames, at; };
 static xr_vector<mp_key_t> s_mp_keys; // injected by mp_key: the same CLevel::IR_OnKeyboard* calls a real key makes
 static u32 s_mp_corrections = 0;
+// what the functions below remember about our actor from one frame to the next. Entity ids do not tell two servers apart: the next one may give us the same
+static struct mp_own_t
+{
+	u16 lost_id = 0xffff; float lost = 0.f;                     // mp_own_vitals
+	u16 actor = 0xffff, sent = NO_ACTIVE_SLOT; u32 key[8] = {}, key_t = 0; // mp_reconcile
+	u16 play_id = 0xffff; u32 new_t = 0;                        // mp_play_frame
+} s_mp_own;
 
 void mp_play_correction(const Fvector& p)
 {
@@ -1032,8 +1041,8 @@ void mp_own_vitals(NET_Packet& P)
 	c.m_mp_bleeding = bleeding;
 	g_actor->set_money(money, false);
 	g_actor->SetVisibilityValue(s_mp_vis = visibility);
-	static u16 s_id = 0xffff;
-	static float s_lost = 0.f; // a running total: a lost or late packet does not matter
+	u16& s_id = s_mp_own.lost_id;
+	float& s_lost = s_mp_own.lost; // a running total: a lost or late packet does not matter
 	if (s_id != id) { s_id = id; s_lost = 0.f; }
 	if (lost <= s_lost) return;
 	Msg("[mp] cl stamina lost=%.3f of %.3f", lost - s_lost, c.GetPower());
@@ -1047,7 +1056,7 @@ static void mp_reconcile(u32 now)
 {
 	CInventory& inv = g_actor->inventory();
 	const u16 want = inv.GetNextActiveSlot(), have = inv.GetActiveSlot();
-	static u16 s_actor = 0xffff, s_sent = NO_ACTIVE_SLOT;
+	u16 &s_actor = s_mp_own.actor, &s_sent = s_mp_own.sent;
 	if (s_actor != g_actor->ID()) { s_actor = g_actor->ID(); s_sent = NO_ACTIVE_SLOT; g_mp_dead_actor = 0xffff; } // respawned
 	if (g_mp_dead) { inv.Activate(NO_ACTIVE_SLOT); g_mp_dead_actor = s_actor; }
 	if (g_mp_dead_actor == s_actor) return;
@@ -1068,7 +1077,7 @@ static void mp_reconcile(u32 now)
 	auto base = [w](u32 s) { return s == CHUDState::eBore || (w && (s == CWeapon::eAimStart || s == CWeapon::eAimEnd)) ? u32(CHUDState::eIdle) : s; };
 	const u32 mine = h ? base(h->GetState()) : 0, sv = h ? base(h->m_mp_sv_state) : 0;
 	const u32 key[] = {want, have, g_mp_sv_slot, h ? h->object().ID() : 0xffffu, mine, sv, u32(h ? h->m_mp_sv_ammo : 0), w ? u32(w->GetAmmoElapsed()) | u32(w->GetAmmoType()) << 16 : 0u};
-	static u32 s_key[8], s_t = 0;
+	u32 (&s_key)[8] = s_mp_own.key, &s_t = s_mp_own.key_t;
 	if (have != want || memcmp(key, s_key, sizeof(key))) { CopyMemory(s_key, key, sizeof(key)); s_t = now; return; }
 	if (now - s_t < Level().GetStatistic().getPing() + 400) return;
 
@@ -1147,8 +1156,8 @@ bool mp_play_frame()
 		}
 		return false;
 	}
-	static u16 s_id = 0xffff;
-	static u32 s_new_t = 0;
+	u16& s_id = s_mp_own.play_id;
+	u32& s_new_t = s_mp_own.new_t;
 	if (s_id != g_actor->ID()) { s_id = g_actor->ID(); s_new_t = now; }
 	if (now - s_new_t < 500) g_mp_dead = FALSE; // the flag has no id and comes unreliably: this early it is still about the actor before this one
 	static u32 s_aim_t = 0;
@@ -1207,6 +1216,25 @@ bool mp_play_frame()
 		}
 	}
 	return true;
+}
+
+// A new CLevel: everything the last server told us, or we were about to tell it, is void (docs/research/phase5-design.md, slice 1)
+extern float g_mp_health;
+extern int g_mp_fire_left, g_mp_fire_obj, g_mp_follow;
+void mp_client_reset()
+{
+	for (const mp_key_t& k : s_mp_keys) if (k.end && pInput) pInput->mp_key_state(k.dik, FALSE);
+	s_mp_keys.clear();
+	s_mp_own = mp_own_t();
+	s_mp_corrections = 0;
+	s_mp_vis = 0.f;
+	g_mp_avatar_pos.set(0.f, 0.f, 0.f);
+	g_mp_avatar_known = g_mp_goal_set = g_mp_fire_held = g_mp_dead = FALSE;
+	g_mp_sv_slot = NO_ACTIVE_SLOT;
+	g_mp_dead_actor = g_mp_open = 0xffff;
+	g_mp_no_loop = false;
+	g_mp_health = 100.f;
+	g_mp_fire_left = g_mp_fire_obj = g_mp_follow = 0;
 }
 
 // test hooks: mp_key <action name, e.g. forward jump crouch sprint_toggle> <ms> [start after ms] ; mp_look <dx> <dy> (mouse deltas)

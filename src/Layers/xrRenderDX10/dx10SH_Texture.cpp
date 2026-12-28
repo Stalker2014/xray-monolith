@@ -399,7 +399,7 @@ void CTexture::Load()
 	PROF_EVENT("CTexture::Load", PROF_CAT(Streaming));
 	flags.bLoaded = true;
 	desc_cache = 0;
-	if (pSurface) return;
+	if (pSurface || !seqDATA.empty()) return; // mp: a .seq texture has no pSurface until it is drawn; DeferredUpload (every level load) appended all its frames again, ~100 MB each time
 
 	flags.bUser = false;
 	flags.MemoryUsage = 0;

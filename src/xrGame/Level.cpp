@@ -86,7 +86,17 @@ BOOL spawn_antifreeze_debug = FALSE;
 // mp (client): ids whose spawn waits for its model. Events for them wait too, in order: they used to be dropped as "unknown dest", e.g. the end of
 // the draw of a rifle that had been sent in the middle of it (it then stayed in "showing", never animated, hands down).
 static xr_set<u16> s_mp_postponed;
+void mp_drop_events() // what the server we leave has sent and we have not played
+{
+	CLevel& L = Level();
+	xrSRWLockGuard g(L.prefetch_lock);
+	L.game_events->queue.clear();
+	L.spawn_events->queue.clear();
+	L.prefetch_events->clear();
+	s_mp_postponed.clear();
+}
 static HANDLE prefetch_thread_signal;
+static HANDLE prefetch_thread_done; // mp: ~CLevel waits for the thread: it works on our queues, and the next level (a client that changes server) has the same signal
 
 static void unpausePrefetchThreadSignal()
 {
@@ -104,12 +114,14 @@ static void closePrefetchThreadSignal()
 {
 	if (spawn_antifreeze_debug) Msg("prefetch_thread_signal Close");
 	CloseHandle(prefetch_thread_signal);
+	CloseHandle(prefetch_thread_done);
 }
 
 static void createPrefetchThreadSignal()
 {
 	if (spawn_antifreeze_debug) Msg("prefetch_thread_signal CreateEvent");
 	prefetch_thread_signal = CreateEvent(nullptr, TRUE, FALSE, nullptr);
+	prefetch_thread_done = CreateEvent(nullptr, TRUE, FALSE, nullptr);
 }
 
 struct spawn_and_prefetch_events
@@ -271,6 +283,8 @@ CLevel::CLevel() :
     pObjects4CrPr.clear();
     pActors4CrPr.clear();
     s_mp_postponed.clear();
+    extern void mp_client_reset(); // console_commands.cpp
+    mp_client_reset();
     g_player_hud = xr_new<player_hud>();
     g_player_hud->load_default();
 
@@ -337,12 +351,13 @@ CLevel::~CLevel()
     xr_delete(game_events);
 
 #ifdef SPAWN_ANTIFREEZE
+    closeSignal = true; // signal ProcessPrefetchEvents thread to exit
+    do unpausePrefetchThreadSignal(); while (WaitForSingleObject(prefetch_thread_done, 10) == WAIT_TIMEOUT); // again: the thread may just have reset it
+    closePrefetchThreadSignal();
     xr_delete(spawn_events);
     xr_delete(spawn_events_data);
     xr_delete(prefetch_events);
     xr_delete(prefetched_models);
-    closeSignal = true; // signal ProcessPrefetchEvents thread to exit
-    unpausePrefetchThreadSignal();
 #endif
 
     xr_delete(m_pBulletManager);
@@ -581,8 +596,8 @@ void CLevel::ProcessPrefetchEvents(void* args)
         if (*closeSignal == true)
         {
             if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] closeSignal received, destroying thread");
-            closePrefetchThreadSignal();
             delete events;
+            SetEvent(prefetch_thread_done); // the last thing: ~CLevel goes on
             return;
         }
 
@@ -607,6 +622,7 @@ void CLevel::ProcessPrefetchEvents(void* args)
 
         for (const auto& E : saved_prefetch_events)
         {
+            if (*closeSignal) break;
             for (const auto& model : E.models)
             {
                 bool not_prefetched = false;
