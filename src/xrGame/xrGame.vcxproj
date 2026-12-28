@@ -4463,6 +4463,7 @@
     </ClCompile>
     <ClCompile Include="mp_inventory_sv.cpp" />
     <ClCompile Include="mp_persist_sv.cpp" />
+    <ClCompile Include="mp_orch_sv.cpp" />
     <ClCompile Include="mp_dialog_sv.cpp" />
     <ClCompile Include="xrServer_replicator.cpp" />
     <ClCompile Include="xrServer_updates_compressor.cpp" />

@@ -39,6 +39,15 @@ extern int g_net_udp_active;
 void NetUdp_SetSessionInfo(const char* level, const char* version);
 bool NetUdp_GetSessionInfo(std::string& level, std::string& version, u32 wait_ms = 0);
 
+// Server with -mp_relay (behind server\mp_orchestrator): listens on 127.0.0.1 only and admits only keys announced with NetUdp_RelayExpect, each once and for a minute.
+// Allowlist, bans and limits per address are the orchestrator's: every client seems to come from 127.0.0.1 here, an address ban would hit all of them.
+bool NetUdp_Relay();
+extern void (*g_net_udp_relay_event)(const char* what, const char* key, u32 arg); // "join", "left", "expected", "ban" (arg: seconds). Any thread, transport lock held: only queue it
+void NetUdp_RelayExpect(const char* hex);
+void NetUdp_RelayDrop(const char* hex);         // no longer expected; disconnected if connected
+void NetUdp_RelayPlayers();                     // reports "join" for everybody who is connected
+void NetUdp_RelayBan(u32 client_id, u32 seconds);
+
 // Engine ClientIDs of UDP clients are kUdpIdBase + mpnet ClientId (the in-process local client is ID 1).
 const u32 kUdpIdBase = 0x10000;
 IC bool NetUdp_IsUdpId(u32 id) { return id >= kUdpIdBase && id < 0xFFFFFF00u; }

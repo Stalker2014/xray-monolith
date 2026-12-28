@@ -72,6 +72,7 @@ u32 s_last = 0, s_up = 0, s_wait = 0, s_cost_ms = 0;
 
 std::mutex s_m;
 std::condition_variable s_cv;
+u32 s_commits = 0;    // guarded by s_m
 Job* s_job = nullptr; // one slot: set by the main thread, cleared by the writer when it is committed
 
 [[noreturn]] void refuse(const char* f, ...)
@@ -270,10 +271,12 @@ void writer()
 			s_cv.wait(l, [] { return s_job != nullptr; });
 			j = s_job;
 		}
-		if (!commit(*j)) Msg("! [mp] persist: snapshot NOT saved, the previous one stays the last");
+		const bool ok = commit(*j);
+		if (!ok) Msg("! [mp] persist: snapshot NOT saved, the previous one stays the last");
 		FlushLog();
 		delete j;
 		std::lock_guard<std::mutex> l(s_m);
+		s_commits += ok;
 		s_job = nullptr;
 	}
 }
@@ -578,6 +581,9 @@ bool mp_persist_detach(u32 pid)
 }
 
 void mp_persist_request() { if (s_on) s_request = true; else Msg("! [mp] persist: off (start the server with -mp_persist <file>)"); }
+
+bool mp_persist_saving() { return s_on && (s_request || busy()); }
+u32 mp_persist_commits() { std::lock_guard<std::mutex> l(s_m); return s_commits; }
 
 // Main thread, once a frame, right after the level has processed its events
 void mp_persist_frame()

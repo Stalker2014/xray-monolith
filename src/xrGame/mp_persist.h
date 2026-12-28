@@ -13,3 +13,8 @@ void mp_persist_rekey(u16 old_id, u16 new_id);
 bool mp_persist_detach(u32 pid);                    // true: the avatar is kept
 void mp_persist_request();                          // console mp_save
 void mp_persist_frame();
+bool mp_persist_saving();                          // a requested snapshot is not in the file yet
+u32 mp_persist_commits();                          // since the start; does not grow with a snapshot that failed
+
+// the orchestrator of all level workers (mp_orch_sv.cpp)
+void mp_orch_frame();

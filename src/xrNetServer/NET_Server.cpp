@@ -943,6 +943,7 @@ IBannedClient* IPureServer::GetBannedClient(const ip_address& Address)
 
 void IPureServer::BanClient(IClient* C, u32 BanTime)
 {
+	if (NetUdp_Relay()) { NetUdp_RelayBan(C->ID.value(), BanTime); return; } // mp: the orchestrator knows the real address
 	ip_address ClAddress;
 	ClAddress.m_data.data = 0;
 	GetClientAddress(C->ID, ClAddress); // before banning the key: that drops the connection
@@ -952,6 +953,7 @@ void IPureServer::BanClient(IClient* C, u32 BanTime)
 
 void IPureServer::BanAddress(const ip_address& Address, u32 BanTimeSec)
 {
+	if (NetUdp_Relay()) { Msg("! [mp-udp] no address bans behind the relay: use bans.txt of the orchestrator"); return; }
 	if (GetBannedClient(Address))
 	{
 		Msg("Already banned\n");

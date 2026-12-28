@@ -1217,7 +1217,7 @@ void CLevel::OnFrame()
 	
 	ProcessGameEvents();
 #if !MP_CLIENT_BUILD
-	if (MP_WORKER()) mp_persist_frame();
+	if (MP_WORKER()) { mp_persist_frame(); mp_orch_frame(); }
 #endif
 #ifdef SPAWN_ANTIFREEZE
 	{
