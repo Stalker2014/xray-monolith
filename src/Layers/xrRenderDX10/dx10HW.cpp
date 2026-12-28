@@ -1517,6 +1517,7 @@ void CHW::UpdateViews()
     descDepth.Width  = sd.BufferDesc.Width;
 	descDepth.Height = sd.BufferDesc.Height;
 #endif
+	if (g_mp_norender) descDepth.Width = descDepth.Height = 16; // mp: never drawn to
 	descDepth.MipLevels          = 1;
 	descDepth.ArraySize          = 1;
 	descDepth.Format             = DXGI_FORMAT_D24_UNORM_S8_UINT;

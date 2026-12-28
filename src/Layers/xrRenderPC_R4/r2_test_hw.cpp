@@ -107,6 +107,7 @@ bool TestDX11Present()
 
 BOOL xrRender_test_hw()
 {
+	if (g_mp_norender) return TRUE; // mp: a level worker uses WARP; the test would load the video driver
 	//CHW							_HW;
 	//HRESULT						hr;
 	//_HW.CreateD3D				()		;

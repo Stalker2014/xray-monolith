@@ -90,6 +90,7 @@ public:
 	bool added_spawn(const ALife::_SPAWN_ID& spawn_id) const { return spawn_id >= m_first_added_spawn_id; }
 	shared_str const& get_spawn_name() const { return m_spawn_name; }
 	IReader* get_spawn_file() const { return m_file; }
+	void release_file(); // mp: a level worker needs only the graph of the unpacked all.spawn once its level is known
 };
 
 #include "alife_spawn_registry_inline.h"

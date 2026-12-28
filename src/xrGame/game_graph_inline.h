@@ -357,8 +357,32 @@ IC void GameGraph::CHeader::save(IWriter* writer)
 		(*I).second.save(writer);
 }
 
+IC void* CGameGraph::own_current_level()
+{
+	VERIFY(m_current_level_cross_table && m_cross_tables);
+	const u32* table = m_cross_tables;
+	const _LEVEL_ID level_id = vertex(m_current_level_some_vertex_id)->level_id();
+	for (GameGraph::LEVEL_MAP::const_iterator I = header().levels().begin(); (*I).first != level_id; ++I)
+		table = (const u32*)((const u8*)table + *table);
+
+	const size_t graph_size = header().vertex_count() * sizeof(CVertex) + header().edge_count() * sizeof(CEdge) + header().death_point_count() * sizeof(CLevelPoint);
+	u8* block = xr_alloc<u8>(u32(graph_size + *table));
+	Memory.mem_copy(block, m_nodes, u32(graph_size));
+	Memory.mem_copy(block + graph_size, table, *table);
+	m_nodes = (CVertex*)block;
+	table = (const u32*)(block + graph_size);
+	*m_current_level_cross_table = CGameLevelCrossTable(table + 1, *table); // same object: its address is known elsewhere
+	m_cross_tables = nullptr;
+	return block;
+}
+
 IC void CGameGraph::set_current_level(u32 const level_id)
 {
+	if (!m_cross_tables)
+	{
+		R_ASSERT2(vertex(m_current_level_some_vertex_id)->level_id() == level_id, "own_current_level: the cross tables of the other levels are gone");
+		return;
+	}
 	xr_delete(m_current_level_cross_table);
 	u32* current_cross_table = m_cross_tables;
 	GameGraph::LEVEL_MAP::const_iterator I = header().levels().begin();

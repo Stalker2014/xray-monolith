@@ -42,7 +42,11 @@ void XR_INIT()
 	g_heap = NULL;
 	size_t size = CHUNK_SIZE * CHUNK_COUNT;
 	long st = ntavm(INVALID_HANDLE_VALUE, &g_heap, NTAVM_ZEROBITS, &size,
+#if MP_SERVER_BUILD
+	                MEM_RESERVE, PAGE_READWRITE); // mp: committed in XR_MMAP; a level worker uses about 100 MB of the 512
+#else
 	                MEM_RESERVE|MEM_COMMIT, PAGE_READWRITE);
+#endif
 
 	for (int i = 0; i < CHUNK_COUNT; i++)
 		g_heapMap[i] = 'x';
@@ -67,6 +71,11 @@ void* XR_MMAP(size_t size)
 	void* ptr = MFAIL;
 	if (s != NULL) {
 		ptr = (char*)g_heap + CHUNK_SIZE * (s - g_heapMap);
+#if MP_SERVER_BUILD
+		// ponytail: stays committed after XR_DESTROY, so the arena costs its peak; decommit there if a worker's Lua ever shrinks much
+		if (!VirtualAlloc(ptr, (size_t)chunks * CHUNK_SIZE, MEM_COMMIT, PAGE_READWRITE))
+			return MFAIL;
+#endif
 		for (int i = 0; i < chunks; i++)
 			s[i] = 'a';
 		if (s == g_firstFreeChunk)

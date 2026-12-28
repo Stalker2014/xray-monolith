@@ -82,6 +82,9 @@ public:
 	IC void set_invalid_vertex(_GRAPH_ID& vertex_id) const;
 	IC _GRAPH_ID vertex_id(const CVertex* vertex) const;
 	IC void set_current_level(u32 level_id);
+	// mp: moves the graph and the cross table of the current level into one block (xr_free it after the graph) and drops the tables of all other levels.
+	// What the graph was built on is not used any more. The level cannot be changed after this.
+	IC void* own_current_level();
 	IC const _GRAPH_ID& current_level_vertex() const;
 DECLARE_SCRIPT_REGISTER_FUNCTION
 };

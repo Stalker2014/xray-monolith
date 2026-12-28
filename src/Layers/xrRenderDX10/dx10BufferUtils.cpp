@@ -5,6 +5,7 @@ namespace dx10BufferUtils
 {
 	HRESULT IC CreateBuffer(ID3DBuffer** ppBuffer, const void* pData, UINT DataSize, bool bImmutable, bool bIndexBuffer)
 	{
+		if (g_mp_norender) DataSize = _min(DataSize, 16u); // mp: never drawn; bullets and foot ik read the cpu copies (CSkeletonX::Vertices*, m_Indices)
 		D3D_BUFFER_DESC desc;
 		desc.ByteWidth = DataSize;
 		//desc.Usage = bImmutable ? D3D_USAGE_IMMUTABLE : D3D_USAGE_DEFAULT;

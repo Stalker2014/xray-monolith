@@ -36,8 +36,20 @@ CALifeSpawnRegistry::~CALifeSpawnRegistry()
 {
 	xr_delete(m_game_graph);
 	xr_free(m_graph_buffer);
+	if (m_chunk) m_chunk->close();
+	if (m_file) FS.r_close(m_file);
+}
+
+void CALifeSpawnRegistry::release_file()
+{
+	if (!m_file) return;
+	void* own = m_game_graph->own_current_level();
+	xr_free(m_graph_buffer);
+	m_graph_buffer = own;
 	m_chunk->close();
+	m_chunk = 0;
 	FS.r_close(m_file);
+	m_file = 0;
 }
 
 void CALifeSpawnRegistry::save(IWriter& memory_stream)

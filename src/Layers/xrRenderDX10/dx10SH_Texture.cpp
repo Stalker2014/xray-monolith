@@ -542,7 +542,7 @@ void CTexture::Load()
 
 	flags.bUser = false;
 	flags.MemoryUsage = 0;
-	if (0 == stricmp(*cName, "$null"))
+	if (g_mp_norender || 0 == stricmp(*cName, "$null")) // mp: norender: 3 GB on a level worker. Size reads as 0x0, which the ui takes for "not loaded"; name, bump and material were set by Preload at creation
 	{
 		flags.bLoaded = true;
 		flags.bLoading = false;

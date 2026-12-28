@@ -3,6 +3,8 @@
 
 #include "xrMemory_align.h"
 #include "xrMemory_pure.h"
+#include "mp_build.h"
+#include <malloc.h>
 
 #ifndef __BORLANDC__
 
@@ -39,6 +41,18 @@ ICF u32 get_pool(size_t size)
 #define PURE_MEMORY_FILL_ZERO
 #define PURE_MEMORY_ALIGNMENT 1 << 4
 
+#if MP_SERVER_BUILD // mp: x64 malloc is 16-byte aligned already; the _aligned family adds about 24 bytes to every block
+#define PURE_MALLOC(s) malloc(s)
+#define PURE_REALLOC(p, s) realloc(p, s)
+#define PURE_MSIZE(p) _msize(p)
+#define PURE_FREE(p) free(p)
+#else
+#define PURE_MALLOC(s) _aligned_malloc(s, PURE_MEMORY_ALIGNMENT)
+#define PURE_REALLOC(p, s) _aligned_realloc(p, s, PURE_MEMORY_ALIGNMENT)
+#define PURE_MSIZE(p) _aligned_msize(p, PURE_MEMORY_ALIGNMENT, 0)
+#define PURE_FREE(p) _aligned_free(p)
+#endif
+
 void* xrMemory::mem_alloc(size_t size
 # ifdef DEBUG_MEMORY_NAME
                           , const char* _name
@@ -50,7 +64,7 @@ void* xrMemory::mem_alloc(size_t size
 #ifdef PURE_ALLOC
 	{
 		//void* result = malloc(size);
-		void* result = _aligned_malloc(size, PURE_MEMORY_ALIGNMENT);
+		void* result = PURE_MALLOC(size);
 #ifdef PURE_MEMORY_FILL_ZERO
 		if (result && zeroMemory)
 			memset(result, 0, size);
@@ -138,7 +152,7 @@ void xrMemory::mem_free(void* P)
 #ifdef PURE_ALLOC
 	{
 		//free(P);
-		_aligned_free(P);
+		PURE_FREE(P);
 		return;
 	}
 #endif // PURE_ALLOC
@@ -192,7 +206,7 @@ void* xrMemory::mem_realloc(void* P, size_t size
 #ifdef PURE_ALLOC
 	{
 #ifdef PURE_MEMORY_FILL_ZERO
-		size_t old_size = P ? _aligned_msize(P, PURE_MEMORY_ALIGNMENT, 0) : 0;
+		size_t old_size = P ? PURE_MSIZE(P) : 0;
 
 		// A shrink can stay in place with _aligned_msize still reporting the old size,
 		// so the growth zeroing below would start past the bytes being dropped now.
@@ -202,7 +216,7 @@ void* xrMemory::mem_realloc(void* P, size_t size
 #endif // PURE_MEMORY_FILL_ZERO
 
 		//void* result = realloc(P, size);
-		void* result = _aligned_realloc(P, size, PURE_MEMORY_ALIGNMENT);
+		void* result = PURE_REALLOC(P, size);
 
 #ifdef PURE_MEMORY_FILL_ZERO
 		if (result && size > old_size)

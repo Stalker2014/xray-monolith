@@ -1983,6 +1983,11 @@ public:
 			Msg("! alife is not loaded");
 			return;
 		}
+		if (!ai().alife().spawns().get_spawn_file())
+		{
+			Msg("! a level worker has only the cross table of its own level");
+			return;
+		}
 		if (!*args)
 		{
 			Msg("! usage: spawn_overlays_dump <file name>");
