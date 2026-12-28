@@ -44,6 +44,7 @@
 
 extern BOOL mt_Scheduler;
 extern BOOL mt_SchedulerRT;
+extern BOOL mt_ph_commander, mt_TaskManager; // Level.cpp
 
 //#ifdef DEBUG_MEMORY_MANAGER
 //	static	void *	ode_alloc	(size_t size)								{ return Memory.mem_alloc(size,"ODE");			}
@@ -793,6 +794,10 @@ void CGamePersistent::OnFrame()
 	}
 	inherited::OnFrame();
 
+	// mp: object updates, level scripts and tasks stay on the main thread, whatever user.ltx says: the owner context (mp_ctx_scope), the replicator and the
+	// client's prediction are written for that
+	if (g_mp_role != MP_ROLE_NONE) mt_Scheduler = mt_ph_commander = mt_TaskManager = FALSE;
+
 	if (!Device.Paused())
 	{
 		if (!mt_Scheduler)
@@ -800,6 +805,8 @@ void CGamePersistent::OnFrame()
 			PROF_EVENT("Sheduler", PROF_CAT(GameLogic));
 			mp_scope _mp(MP_SCHED);
 			::Engine.Sheduler.Update();
+			// mp: the vision traces the update started end here: Objects.Update destroys objects later in this frame, without the scheduler thread at once
+			if (g_mp_role != MP_ROLE_NONE) Device.secondary_tasks.wait();
 		}
 		else
 		{

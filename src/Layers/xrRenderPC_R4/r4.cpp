@@ -543,7 +543,7 @@ void CRender::create()
         Device.HaltonJittering[iter].y = (Halton_Seq(iter + 1, 3) - 0.5f);
     }
     
-    if (o.ssfx_core && o.dx10_msaa == 0)
+    if (o.ssfx_core && o.dx10_msaa == 0 && !g_mp_norender) // mp: no upscaler, no NVIDIA runtime on a level worker
     {
         g_SLWrapper.SL_Init();
 

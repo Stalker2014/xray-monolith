@@ -738,7 +738,7 @@ void CRenderDevice::on_idle()
 
     // TODO: Try to move this upper
     secondary_tasks.run(&XRay::Engine::PreRenderPostTransformsThread);
-	if (mt_calc_bones)
+	if (mt_calc_bones && !MP_WORKER()) // mp: a worker walks the object list, which the game thread may change
 		secondary_tasks.run(&XRay::Engine::CalculateBonesThread);
 	else
 		XRay::Engine::CalculateBonesThread();

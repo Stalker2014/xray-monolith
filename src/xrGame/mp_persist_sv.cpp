@@ -81,7 +81,7 @@ Job* s_job = nullptr; // one slot: set by the main thread, cleared by the writer
 	va_list a; va_start(a, f); vsnprintf(b, sizeof(b), f, a); va_end(a);
 	Msg("! [mp] persist: REFUSED TO START: %s", b);
 	Msg("! [mp] persist: the saved world was not touched. Restore a backup of the file, or start a new world on purpose: tools\\start-server.ps1 -NewWorld");
-	FlushLog();
+	xrLogger::CloseLog(); // writes what is left; FlushLog only asks the log thread to
 	TerminateProcess(GetCurrentProcess(), 3);
 	for (;;) Sleep(1000);
 }

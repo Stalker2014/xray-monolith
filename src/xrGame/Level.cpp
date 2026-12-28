@@ -725,6 +725,7 @@ void CLevel::ProcessSpawnEvents()
 					auto waiting = spawn_events_data_copy.find(obj_id);
 					if (waiting != spawn_events_data_copy.end() && spawn_events_data->find(obj_id) == spawn_events_data->end())
 						spawn_events_data->insert(*waiting);
+					if (MP_MIRROR()) s_mp_postponed.insert(obj_id); // mp: still waits, and so do its events
 				}
 				else
 					Msg("* spawn of [%s][%d] skipped: the object is already on the level", section.c_str(), obj_id);

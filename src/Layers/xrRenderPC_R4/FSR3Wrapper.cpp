@@ -8,7 +8,7 @@ FSR3Wrapper g_FSR3Wrapper;
 
 void FSR3Wrapper::InitFSR3()
 {
-    if (m_bFsrInit)
+    if (m_bFsrInit || g_mp_norender) // mp
         return;
 
     if (HW.FeatureLevel < D3D_FEATURE_LEVEL_11_1)

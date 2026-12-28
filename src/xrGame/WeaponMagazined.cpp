@@ -756,7 +756,7 @@ void CWeaponMagazined::state_Fire(float dt)
 	// mp: another player's gun fires as many rounds as the server's did. The state alone does not say it: it stays "fire" until the shot animation ends
 	if (!mp_own_state(this) && m_mp_sv_ammo >= 0 && m_iShotNum > 0 && iAmmoElapsed <= m_mp_sv_ammo)
 	{
-		fShotTimeCounter -= dt;
+		fShotTimeCounter = _max(fShotTimeCounter - dt, -0.2f); // not further: the next shots make up for time below zero
 		if (fShotTimeCounter < -0.1f && m_pFlameParticles && m_pFlameParticles->IsLooped()) StopFlameParticles(); // the burst is over (StopShooting does this)
 		return;
 	}

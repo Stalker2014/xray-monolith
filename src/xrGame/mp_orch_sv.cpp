@@ -183,6 +183,6 @@ void mp_orch_frame()
 	Msg("[mp] orchestrator: stopping, the world was %s", saved ? "saved" : "NOT saved");
 	push(saved ? "bye saved" : "bye not-saved");
 	Sleep(300); // the thread sends it
-	FlushLog();
+	xrLogger::CloseLog(); // writes what is left; FlushLog only asks the log thread to
 	TerminateProcess(GetCurrentProcess(), 0);
 }

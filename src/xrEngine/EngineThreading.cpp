@@ -81,6 +81,20 @@ void XRay::Engine::CalculateBonesThread()
 
 	if (!g_SpatialSpace) return;
 	if (Device.Paused()) return;
+	if (MP_WORKER())
+	{
+		// mp: a worker has no camera to choose by, and hits, eyes and weapons read the bones of every creature near any avatar.
+		// ponytail: all active objects every tick; choose by the distance to the avatars if it costs too much
+		if (!g_pGameLevel || !g_pGameLevel->bReady) return;
+		CObjectList& L = g_pGameLevel->Objects;
+		for (u32 i = 0; i < L.o_count(); ++i)
+		{
+			CObject* O = L.o_get_by_iterator(i);
+			if (!O || O->H_Parent() || O->getDestroy() || !O->processing_enabled() || !O->Visual()) continue;
+			if (IKinematics* K = O->Visual()->dcast_PKinematics()) K->CalculateBones(O->cast_entity_alive() ? TRUE : FALSE);
+		}
+		return;
+	}
 	if (!psDeviceFlags.test(rsDrawDynamic)) return;
 	if (!g_pGameLevel || !g_pGameLevel->bReady) return;
 	if (!g_pGameLevel->CurrentEntity()) return;

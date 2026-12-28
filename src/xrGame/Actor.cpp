@@ -2306,8 +2306,8 @@ void CActor::renderable_Render(IDSGraphManager* DM)
 	// Our own local actor takes the stock path: CLevel::OnFrame keeps the parallel GC off on a mirror.
 	if (MP_MIRROR() && Remote())
 	{
-		inherited::renderable_Render();
-		CInventoryOwner::renderable_Render();
+		inherited::renderable_Render(DM);
+		CInventoryOwner::renderable_Render(DM);
 		return;
 	}
 

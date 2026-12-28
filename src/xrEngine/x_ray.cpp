@@ -1152,7 +1152,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 			if (c)
 				if (IWriter* w = FS.w_open(out)) { w->w(c->pointer(), c->length()); FS.w_close(w); Msg("[mp] extracted game graph: %u bytes -> %s", c->length(), out); rc = 0; }
 		}
-		FlushLog();
+		xrLogger::CloseLog(); // writes what is left; FlushLog only asks the log thread to
 		return rc;
 	}
 
