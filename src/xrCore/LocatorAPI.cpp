@@ -573,6 +573,10 @@ bool ignore_name(const char* _name)
 	if (0 == strcmp(_name, "Thumbs.db"))
 		return true;
 
+	// mp: the saved world (and its -wal, -shm) in appdata is not a game archive
+	if (0 == strncmp(_name, "mp_world.db", 11))
+		return true;
+
 	// ignore processing ".svn" folders
 	return (_name[0] == '.' && _name[1] == 's' && _name[2] == 'v' && _name[3] == 'n' && _name[4] == 0);
 }
