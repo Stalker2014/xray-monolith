@@ -269,7 +269,8 @@ void CMissile::UpdateCL()
 	{
 		if (m_throw)
 		{
-			SwitchState(eThrow);
+			if (MP_MIRROR() || GetNextState() != eThrow) // mp: on the worker the key release may have asked for it in this frame
+				SwitchState(eThrow);
 		}
 		else
 		{

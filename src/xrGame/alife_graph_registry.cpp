@@ -99,6 +99,7 @@ void CALifeGraphRegistry::setup_current_level()
 	VERIFY3(levelid >= 0, "Level is corrupted or doesn't exist", *(*I).second.name());
 	ai().load(*(*I).second.name());
 #if MP_SERVER_BUILD
+	level_load.wait(); // mp: the level load may read the graph that is replaced here
 	const_cast<CALifeSpawnRegistry&>(ai().alife().spawns()).release_file(); // mp
 #endif
 }

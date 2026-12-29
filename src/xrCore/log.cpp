@@ -592,10 +592,11 @@ void xrLogger::LogThreadEntry()
 {
 	auto FlushLogIfRequestedLambda = [this]()
 		{
-			if (bFlushRequested)
+			// mp: every batch, so that whoever reads the file sees whole lines. The flag goes first: a request that comes during the flush is not lost
+			if (bFlushRequested || g_mp_headless)
 			{
-				InternalFlushLog();
 				bFlushRequested = false;
+				InternalFlushLog();
 			}
 		};
 

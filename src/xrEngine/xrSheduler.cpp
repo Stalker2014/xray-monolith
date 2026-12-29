@@ -243,6 +243,8 @@ void CSheduler::Register(ISheduled* A, BOOL RT)
 	Registration.push_back(std::move(R));
 }
 
+static DWORD s_step_thread = 0; // mp: the thread in ProcessStep
+
 void CSheduler::Unregister(ISheduled* A)
 {
 #ifdef DEBUG
@@ -252,6 +254,12 @@ void CSheduler::Unregister(ISheduled* A)
 	// wait until done with m_current_step_obj
 	if (m_current_step_obj == A)
 	{
+		// mp: an object that unregisters in its own update would wait for itself for ever. ProcessStep drops it when the update returns
+		if (s_step_thread == GetCurrentThreadId())
+		{
+			m_current_step_obj = NULL;
+			return;
+		}
 		// Loop until the worker releases the object
         xrSpinWait w;
 		while (m_current_step_obj == A)
@@ -386,6 +394,7 @@ void CSheduler::ProcessStep()
 			Item& T = ItemsBatch[i];
 			if (!T.Object)
 				continue;
+			s_step_thread = GetCurrentThreadId();
 			m_current_step_obj = T.Object;
 
 			// Update
@@ -410,6 +419,8 @@ void CSheduler::ProcessStep()
 				const float ms = float(mp_q1.QuadPart - mp_q0.QuadPart) * 1000.f / float(mp_f.QuadPart);
 				if (ms > 8.f) Msg("[mp] slow shedule_Update %.1f ms: %s", ms, mp_nm.size() ? mp_nm.c_str() : "<non-object>");
 			}
+
+			if (!m_current_step_obj) continue; // mp: it unregistered itself and may be gone
 
 			// Fill item structure
 			Item TNext;
