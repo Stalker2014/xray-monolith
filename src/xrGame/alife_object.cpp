@@ -40,10 +40,12 @@ void CSE_ALifeObject::spawn_supplies(LPCSTR ini_string)
 	);
 #pragma warning(pop)
 	spawn_supplies(ini);
+#endif
 }
 
 void CSE_ALifeObject::spawn_supplies(CInifile& ini)
 {
+#if !MP_CLIENT_BUILD // server-only, as above
 	// Alundaio: This will spawn a single random section listed in [spawn_loadout]
 	// No need to spawn ammo, this will automatically spawn 1 box for weapon and if ammo_type is specficied it will spawn that type
 	// count is used only for ammo boxes (ie wpn_pm = 3) will spawn 3 boxes, not 3 wpn_pm

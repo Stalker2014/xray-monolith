@@ -8,6 +8,7 @@
 #include "../../xrCDB/Frustum.h"
 #include "Render.h"
 #include "Irenderable.h"
+#include "xr_object.h" // CObject (the level worker's bone pass)
 #include "../../Include/xrRender/Kinematics.h"
 #include "../xrCore/mp_systime.h"
 

@@ -403,7 +403,7 @@ static void mp_run_cmd_file()
 void CRenderDevice::on_idle()
 {
 #if defined(STATIC_RENDERER_R4)
-    if (slGetNewFrameToken(PCL_currentFrame) != sl::Result::eOk)
+    if (!g_mp_norender && slGetNewFrameToken(PCL_currentFrame) != sl::Result::eOk) // mp: a level worker has no Streamline dll
         PCL_currentFrame = nullptr;
 
     if (Device.slDoPCL)

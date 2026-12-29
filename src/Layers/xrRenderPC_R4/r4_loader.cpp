@@ -405,6 +405,7 @@ void CRender::LoadSectors(IReader* fs)
 	{
 		CSector* S = (CSector*)Sectors[s];
 		dxRender_Visual* V = S->root();
+		if (!V) { if (!largest_sector) largest_sector = S; continue; } // mp: a level worker loads no visuals; with one sector on the level this is every object's sector
 		float vol = V->vis.box.getvolume();
 		if (vol > largest_sector_vol)
 		{

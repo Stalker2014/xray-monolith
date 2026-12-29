@@ -23,9 +23,13 @@
     <ClCompile><PreprocessorDefinitions>MP_SERVER_BUILD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
     <ResourceCompile><PreprocessorDefinitions>MP_SERVER_BUILD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions></ResourceCompile>
   </ItemDefinitionGroup>
-  <!-- sdk libs (ogg/theora/vorbis) are built once into the combined bin_dbg tree; they do not depend on the split defines -->
+  <!-- a level worker never starts Streamline: loaded on first use, so the server ships without NVIDIA's dlls -->
+  <ItemDefinitionGroup Condition="'$(MpBuild)'=='Server' and '$(ProjectName)'=='xrEngine'">
+    <Link><DelayLoadDLLs>sl.interposer.dll;%(DelayLoadDLLs)</DelayLoadDLLs><AdditionalDependencies>delayimp.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+  </ItemDefinitionGroup>
+  <!-- sdk libs (ogg/theora/vorbis) are built once into the combined bin_dbg tree; they do not depend on the split defines. The flavour's own libs come first: imgui.lib and xrCore.lib are linked by name -->
   <ItemDefinitionGroup Condition="'$(MpBuild)'!=''">
-    <Link><AdditionalLibraryDirectories>$(xrGameDir)bin_dbg\$(Platform)\Release\;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories></Link>
+    <Link><AdditionalLibraryDirectories>$(OutDir)$(Platform)\Release\;$(xrGameDir)bin_dbg\$(Platform)\Release\;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories></Link>
   </ItemDefinitionGroup>
   <!-- Fast iteration link: the Client flavour is built without /GL and linked without /LTCG (minutes instead of 35-60 min). Same intermediate dir as the LTCG client:
        the changed flags make msbuild recompile once. /p:MpLtcg=true restores the LTCG client; /p:MpNoLtcg=true makes the Server flavour non-LTCG too. Combined build never affected. -->
